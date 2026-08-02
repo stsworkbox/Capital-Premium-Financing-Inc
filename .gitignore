@@ -1,0 +1,75 @@
+# ─── Node / Frontend ─────────────────────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/build_result.txt
+frontend/b.txt
+frontend/e.txt
+frontend/*.txt
+
+# ─── Python / Backend ─────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# ─── Virtual environments ─────────────────────────────────────────────────────
+.venv/
+venv/
+ENV/
+env/
+backend/.venv/
+
+# ─── Database ─────────────────────────────────────────────────────────────────
+*.db
+*.sqlite3
+*.db-shm
+*.db-wal
+backend/capital_premium.db
+
+# ─── Uploads ─────────────────────────────────────────────────────────────────
+backend/app/uploads/files/
+
+# ─── Environment files ────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+backend/.env
+!backend/.env.example
+!frontend/.env.example
+
+# ─── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+logs/
+gcm-diagnose.log
+
+# ─── IDE / OS ─────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── TypeScript / Vite build cache ────────────────────────────────────────────
+frontend/node_modules/.tmp/
+
+# ─── Pytest / coverage ────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ─── Alembic versions (keep tracked) ─────────────────────────────────────────
+# backend/migrations/versions/  ← keep these
+
+# ─── Misc test artefacts ──────────────────────────────────────────────────────
+backend/*.txt
+backend/auth_result.txt
