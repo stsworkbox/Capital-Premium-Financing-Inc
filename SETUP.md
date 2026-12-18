@@ -1,4 +1,4 @@
-# Capital Premium Financing Inc. — Setup Guide
+# DBDA Enterprises LLC — Setup Guide
 
 ## Project Structure
 
@@ -49,7 +49,7 @@ Key variables:
 ```env
 SECRET_KEY=<generate a 64-char random string>
 DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/capital_premium_db
-FRONTEND_URL=http://localhost:3000
+FRONTEND_URL=http://localhost:5174
 ```
 
 Generate a secure SECRET_KEY:
@@ -70,12 +70,12 @@ alembic upgrade head
 
 ### 6. Start the backend server
 ```bash
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 ```
 
-API is available at: http://localhost:8000  
-Interactive docs: http://localhost:8000/docs  
-Health check: http://localhost:8000/health
+API is available at: http://localhost:8001
+Interactive docs: http://localhost:8001/docs
+Health check: http://localhost:8001/api/v1/health
 
 ---
 
@@ -90,7 +90,7 @@ npm install
 ### 2. Environment (already configured)
 `frontend/.env` is pre-configured for local development:
 ```env
-VITE_API_BASE_URL=http://localhost:8000/api/v1
+VITE_API_BASE_URL=http://localhost:8001/api/v1
 ```
 
 ### 3. Start the development server
@@ -98,7 +98,7 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 npm run dev
 ```
 
-Frontend is available at: http://localhost:3000
+Frontend is available at: http://localhost:5174
 
 ---
 
@@ -118,7 +118,7 @@ Frontend is available at: http://localhost:3000
 
 ### Example: Register
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/register \
+curl -X POST http://localhost:8001/api/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{
     "email": "john@example.com",
@@ -131,14 +131,14 @@ curl -X POST http://localhost:8000/api/v1/auth/register \
 
 ### Example: Login
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/login \
+curl -X POST http://localhost:8001/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email": "john@example.com", "password": "SecurePass1"}'
 ```
 
 ### Example: Get profile (authenticated)
 ```bash
-curl http://localhost:8000/api/v1/auth/me \
+curl http://localhost:8001/api/v1/auth/me \
   -H "Authorization: Bearer <your_access_token>"
 ```
 
@@ -188,11 +188,11 @@ Open two terminals:
 # Terminal 1 — Backend
 cd backend
 .venv\Scripts\activate    # Windows
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8001
 
 # Terminal 2 — Frontend
 cd frontend
 npm run dev
 ```
 
-Visit http://localhost:3000
+Visit http://localhost:5174

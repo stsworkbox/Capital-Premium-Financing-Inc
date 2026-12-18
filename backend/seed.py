@@ -16,6 +16,7 @@ from app.models.user import UserRole
 from app.repositories.user_repository import UserRepository
 from app.repositories.loan_application_repository import LoanApplicationRepository
 from app.security.hashing import hash_password
+from app.core.config import settings
 
 Base.metadata.create_all(bind=engine)
 
@@ -24,10 +25,13 @@ user_repo = UserRepository(db)
 loan_repo = LoanApplicationRepository(db)
 
 # ── Admin ─────────────────────────────────────────────────────────────────────
-if not user_repo.email_exists("admin@capitalpremium.com"):
+if not settings.ADMIN_EMAIL or not settings.ADMIN_PASSWORD:
+    raise RuntimeError("ADMIN_EMAIL and ADMIN_PASSWORD must be configured before seeding an admin account.")
+
+if not user_repo.email_exists(settings.ADMIN_EMAIL):
     admin = user_repo.create(
-        email="admin@capitalpremium.com",
-        password_hash=hash_password("Admin@Capital2024!"),
+        email=settings.ADMIN_EMAIL,
+        password_hash=hash_password(settings.ADMIN_PASSWORD),
         first_name="Admin",
         last_name="Capital",
         role=UserRole.admin,

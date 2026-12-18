@@ -133,6 +133,11 @@ class LoanService:
     def patch_application(
         self, app: LoanApplication, data: PatchApplicationRequest
     ) -> LoanApplication:
+        if data.status == ApplicationStatus.funded:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Demonstration only. Funding and disbursement are disabled.",
+            )
         if data.status is not None:
             app = self.repo.set_status(app, data.status)
         if data.admin_notes is not None:

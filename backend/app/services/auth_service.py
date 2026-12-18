@@ -8,17 +8,19 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.user import User, UserRole
+from app.models.demo_banking import DemoAccount, AccountType
 from app.repositories.user_repository import UserRepository
 from app.schemas.user import (
     UserCreate, UserLogin, UserUpdate,
     TokenResponse, MessageResponse,
 )
+from app.services.onboarding_service import OnboardingService
 from app.security.hashing import hash_password, verify_password
 from app.security.jwt import (
     create_access_token, create_refresh_token,
     create_password_reset_token, verify_password_reset_token,
     create_email_verification_token, verify_email_verification_token,
-    decode_token,
+    decode_token, token_fingerprint,
 )
 from app.core.config import settings
 
@@ -44,9 +46,28 @@ class AuthService:
             last_name=data.last_name,
             phone=data.phone,
         )
+        # Provision demo accounts based on the customer's preference.
+        # 'everyday' (the legacy default) and None both map to checking.
+        # 'savings' creates a savings-only account.
+        # 'both' creates one of each.
+        preference = None
+        if data.onboarding is not None:
+            preference = data.onboarding.preferred_account_type
+
+        if preference == "savings":
+            self.db.add(DemoAccount(user_id=user.id, account_type=AccountType.savings.value))
+        elif preference == "both":
+            self.db.add(DemoAccount(user_id=user.id, account_type=AccountType.checking.value))
+            self.db.add(DemoAccount(user_id=user.id, account_type=AccountType.savings.value))
+        else:
+            # 'everyday', None, or any other value → checking (backward-compatible default)
+            self.db.add(DemoAccount(user_id=user.id, account_type=AccountType.checking.value))
+        if data.onboarding is not None:
+            OnboardingService(self.db).create_profile(user, data.onboarding)
+        self.db.commit()
         # Generate and store email verification token
         verification_token = create_email_verification_token(user.id)
-        self.repo.update(user, email_verification_token=verification_token)
+        self.repo.update(user, email_verification_token=token_fingerprint(verification_token))
 
         # Send welcome email with verification link
         try:
@@ -89,7 +110,7 @@ class AuthService:
             raise exc
 
         user = self.repo.get_by_id(user_id)
-        if not user or user.refresh_token != refresh_token:
+        if not user or not user.is_active or user.refresh_token != token_fingerprint(refresh_token):
             raise exc
         return self._issue_tokens(user)
 
@@ -103,7 +124,7 @@ class AuthService:
         user = self.repo.get_by_email(email)
         if user and user.is_active:
             token = create_password_reset_token(user.email)
-            self.repo.set_password_reset_token(user, token)
+            self.repo.set_password_reset_token(user, token_fingerprint(token))
             try:
                 from app.utils.email import send_password_reset_email
                 send_password_reset_email(user.email, user.first_name, token)
@@ -122,7 +143,7 @@ class AuthService:
                 detail="Reset link is invalid or has expired.",
             )
         user = self.repo.get_by_email(email)
-        if not user or user.password_reset_token != token:
+        if not user or user.password_reset_token != token_fingerprint(token):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Reset link has already been used or is invalid.",
@@ -174,7 +195,11 @@ class AuthService:
 
     # ── Seed admin ────────────────────────────────────────────────────────────
     def ensure_admin_exists(self) -> None:
-        if not self.repo.email_exists(settings.ADMIN_EMAIL):
+        if not settings.ADMIN_EMAIL or not settings.ADMIN_PASSWORD:
+            logger.warning("Admin seed skipped because administrator credentials are not configured.")
+            return
+        admin = self.repo.get_by_email(settings.ADMIN_EMAIL)
+        if not admin:
             self.repo.create(
                 email=settings.ADMIN_EMAIL,
                 password_hash=hash_password(settings.ADMIN_PASSWORD),
@@ -188,5 +213,5 @@ class AuthService:
     def _issue_tokens(self, user: User) -> TokenResponse:
         access  = create_access_token(user.id)
         refresh = create_refresh_token(user.id)
-        self.repo.set_refresh_token(user, refresh)
+        self.repo.set_refresh_token(user, token_fingerprint(refresh))
         return TokenResponse(access_token=access, refresh_token=refresh)

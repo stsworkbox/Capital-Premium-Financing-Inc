@@ -31,6 +31,9 @@ class Base(DeclarativeBase):
 # Import models so Alembic autogenerate detects them
 import app.models.user              # noqa: F401, E402
 import app.models.loan_application  # noqa: F401, E402
+import app.models.demo_banking       # noqa: F401, E402
+import app.models.customer_engagement # noqa: F401, E402
+import app.models.onboarding          # noqa: F401, E402
 
 
 # ─── Dependency ───────────────────────────────────────────────────────────────

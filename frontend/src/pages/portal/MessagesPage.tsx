@@ -23,12 +23,12 @@ interface Message {
 const INITIAL_MESSAGES: Message[] = [
   {
     id: 'm1',
-    subject: 'Welcome to Capital Premium Financing',
+    subject: 'Welcome to DBDA Enterprises LLC',
     body: 'Welcome! Your account has been created. Your dedicated advisor will reach out shortly to discuss your financing goals. Please complete your profile to get started.',
     direction: 'inbound',
     read: true,
     created_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
-    sender_name: 'Capital Premium Team',
+    sender_name: 'DBDA Enterprises LLC Team',
   },
   {
     id: 'm2',

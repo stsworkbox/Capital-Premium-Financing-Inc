@@ -1,183 +1,54 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { motion } from 'framer-motion'
-import {
-  UserIcon,
-  EnvelopeIcon,
-  PhoneIcon,
-  LockClosedIcon,
-  CheckCircleIcon,
-} from '@heroicons/react/24/outline'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon, DocumentArrowUpIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { useAuth } from '@/context/AuthContext'
-import { registerSchema, type RegisterFormData } from '@/lib/validations'
-import Input from '@/components/ui/Input'
-import Button from '@/components/ui/Button'
-import Alert from '@/components/ui/Alert'
+import { onboardingService } from '@/services/onboardingService'
+import type { OnboardingProfileInput, RegisterRequest } from '@/types'
 
-const passwordRequirements = [
-  { label: 'At least 8 characters', test: (p: string) => p.length >= 8 },
-  { label: 'One uppercase letter', test: (p: string) => /[A-Z]/.test(p) },
-  { label: 'One number', test: (p: string) => /[0-9]/.test(p) },
-]
+const steps = ['Personal', 'Contact', 'Profile', 'Document', 'Review']
+const initial = { first_name:'', middle_name:'', last_name:'', date_of_birth:'', residence_country:'', nationality:'', email:'', phone:'', address_line1:'', city:'', state_region:'', postal_code:'', address_country:'', employment_status:'', occupation:'', employer_name:'', monthly_income_range:'', income_source_category:'', preferred_account_type:'everyday', display_currency:'USD', email_notifications:true, password:'', confirm_password:'', accepted_terms:false, accepted_privacy:false }
+type Form = typeof initial
 
 export default function RegisterPage() {
-  const { register: registerUser } = useAuth()
-  const navigate = useNavigate()
-  const [serverError, setServerError] = useState('')
-
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors, isSubmitting },
-  } = useForm<RegisterFormData>({
-    resolver: zodResolver(registerSchema),
-  })
-
-  const password = watch('password', '')
-
-  const onSubmit = async (data: RegisterFormData) => {
-    setServerError('')
-    try {
-      await registerUser(data)
-      navigate('/dashboard', { replace: true })
-    } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string | Array<{ msg: string }> } } }
-      const detail = error?.response?.data?.detail
-      if (Array.isArray(detail)) {
-        setServerError(detail.map((d) => d.msg).join('. '))
-      } else if (typeof detail === 'string') {
-        setServerError(detail)
-      } else {
-        setServerError('Registration failed. Please try again.')
-      }
-    }
+  const { register } = useAuth(); const navigate = useNavigate(); const [searchParams] = useSearchParams()
+  const [step, setStep] = useState(0); const [form, setForm] = useState<Form>(() => {
+    const acct = searchParams.get('account')
+    if (acct === 'savings') return { ...initial, preferred_account_type: 'savings' }
+    if (acct === 'checking') return { ...initial, preferred_account_type: 'everyday' }
+    return initial
+  }); const [sampleFile, setSampleFile] = useState<File | null>(null); const [documentType, setDocumentType] = useState<'sample_identity' | 'sample_address'>('sample_identity'); const [error, setError] = useState(''); const [busy, setBusy] = useState(false)
+  const preview = useMemo(() => sampleFile?.type.startsWith('image/') ? URL.createObjectURL(sampleFile) : '', [sampleFile])
+  const set = (name: keyof Form, value: string | boolean) => setForm(current => ({ ...current, [name]: value }))
+  const required = (names: (keyof Form)[]) => names.every(name => Boolean(form[name]))
+  const next = () => {
+    setError('')
+    const valid = [
+      required(['first_name', 'last_name', 'date_of_birth', 'residence_country']),
+      required(['email', 'phone', 'address_line1', 'city', 'state_region', 'postal_code', 'address_country']),
+      required(['employment_status', 'occupation', 'monthly_income_range', 'income_source_category']) && form.password.length >= 8 && /[A-Z]/.test(form.password) && /\d/.test(form.password) && form.password === form.confirm_password,
+      !!sampleFile && sampleFile.size <= 2 * 1024 * 1024 && ['application/pdf', 'image/jpeg', 'image/png'].includes(sampleFile.type),
+    ]
+    if (!valid[step]) { setError(step === 3 ? 'Select a PDF, JPG, or PNG file of 2 MB or less.' : 'Complete the required fields before continuing.'); return }
+    setStep(current => Math.min(4, current + 1))
   }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-display font-bold text-gray-900 mb-2">Create your account</h1>
-        <p className="text-gray-500 text-sm">
-          Join thousands of clients who trust Capital Premium Financing.
-        </p>
-      </div>
-
-      {serverError && (
-        <Alert variant="error" className="mb-6">
-          {serverError}
-        </Alert>
-      )}
-
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
-        <div className="grid grid-cols-2 gap-4">
-          <Input
-            label="First Name"
-            type="text"
-            placeholder="John"
-            autoComplete="given-name"
-            leftIcon={<UserIcon className="h-5 w-5" />}
-            error={errors.first_name?.message}
-            {...register('first_name')}
-          />
-          <Input
-            label="Last Name"
-            type="text"
-            placeholder="Doe"
-            autoComplete="family-name"
-            leftIcon={<UserIcon className="h-5 w-5" />}
-            error={errors.last_name?.message}
-            {...register('last_name')}
-          />
-        </div>
-
-        <Input
-          label="Email Address"
-          type="email"
-          placeholder="you@example.com"
-          autoComplete="email"
-          leftIcon={<EnvelopeIcon className="h-5 w-5" />}
-          error={errors.email?.message}
-          {...register('email')}
-        />
-
-        <Input
-          label="Phone Number (Optional)"
-          type="tel"
-          placeholder="+1 (800) 555-0100"
-          autoComplete="tel"
-          leftIcon={<PhoneIcon className="h-5 w-5" />}
-          error={errors.phone?.message}
-          {...register('phone')}
-        />
-
-        <Input
-          label="Password"
-          type="password"
-          placeholder="Create a strong password"
-          autoComplete="new-password"
-          leftIcon={<LockClosedIcon className="h-5 w-5" />}
-          error={errors.password?.message}
-          {...register('password')}
-        />
-
-        {/* Password strength indicators */}
-        {password.length > 0 && (
-          <div className="bg-gray-50 rounded-xl p-3 space-y-1.5">
-            {passwordRequirements.map((req) => {
-              const met = req.test(password)
-              return (
-                <div key={req.label} className="flex items-center gap-2">
-                  <CheckCircleIcon
-                    className={`h-4 w-4 flex-shrink-0 transition-colors ${met ? 'text-green-500' : 'text-gray-300'}`}
-                  />
-                  <span className={`text-xs transition-colors ${met ? 'text-green-700' : 'text-gray-400'}`}>
-                    {req.label}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        <Input
-          label="Confirm Password"
-          type="password"
-          placeholder="Repeat your password"
-          autoComplete="new-password"
-          leftIcon={<LockClosedIcon className="h-5 w-5" />}
-          error={errors.confirm_password?.message}
-          {...register('confirm_password')}
-        />
-
-        <p className="text-xs text-gray-500 leading-relaxed">
-          By creating an account, you agree to our{' '}
-          <Link to="/terms" className="text-brand-600 hover:underline">Terms of Service</Link>{' '}
-          and{' '}
-          <Link to="/privacy" className="text-brand-600 hover:underline">Privacy Policy</Link>.
-        </p>
-
-        <Button type="submit" fullWidth size="lg" loading={isSubmitting}>
-          Create Account
-        </Button>
-      </form>
-
-      <p className="mt-6 text-center text-sm text-gray-500">
-        Already have an account?{' '}
-        <Link
-          to="/auth/login"
-          className="text-brand-600 hover:text-brand-700 font-semibold transition-colors"
-        >
-          Sign in
-        </Link>
-      </p>
-    </motion.div>
-  )
+  const submit = async () => {
+    if (!form.accepted_terms || !form.accepted_privacy) { setError('Accept the terms and privacy notice to continue.'); return }
+    if (!sampleFile) { setError('A supporting document is required to complete your application.'); return }
+    const onboarding: OnboardingProfileInput = { middle_name:form.middle_name || undefined, date_of_birth:form.date_of_birth, residence_country:form.residence_country, nationality:form.nationality || undefined, address_line1:form.address_line1, city:form.city, state_region:form.state_region, postal_code:form.postal_code, address_country:form.address_country, employment_status:form.employment_status, occupation:form.occupation, employer_name:form.employer_name || undefined, monthly_income_range:form.monthly_income_range, income_source_category:form.income_source_category, preferred_account_type:form.preferred_account_type as 'everyday'|'savings'|'both', display_currency:form.display_currency as 'USD'|'CAD'|'EUR'|'GBP', email_notifications:form.email_notifications, accepted_terms:true, accepted_privacy:true }
+    try { setBusy(true); setError(''); await register({ first_name:form.first_name,last_name:form.last_name,email:form.email,phone:form.phone,password:form.password,confirm_password:form.confirm_password,onboarding } as RegisterRequest); await onboardingService.uploadSampleDocument(sampleFile, documentType); navigate('/portal/profile', { replace:true }) }
+    catch (caught: unknown) { const detail = (caught as { response?: { data?: { detail?: string | { msg:string }[] } } }).response?.data?.detail; setError(Array.isArray(detail) ? detail.map(item => item.msg).join(' ') : detail || 'We could not complete account opening. You may sign in and complete onboarding securely.') }
+    finally { setBusy(false) }
+  }
+  const field = (label:string,name:keyof Form,type='text',required=true) => <label className="block text-sm font-medium text-gray-700">{label}{required && <span className="text-red-600"> *</span>}<input type={type} value={String(form[name])} onChange={e=>set(name,e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 outline-none focus:border-brand-700 focus:ring-2 focus:ring-brand-100" /></label>
+  return <div className="mx-auto max-w-3xl"><div className="mb-7"><p className="text-xs font-bold uppercase tracking-[.18em] text-gold-600">Account opening</p><h1 className="mt-2 text-3xl font-display font-bold text-brand-950">Open your DBDA account</h1><p className="mt-2 text-sm text-gray-600">Create your account profile to access DBDA Online Banking services.</p></div>
+    <ol className="mb-8 grid grid-cols-5 gap-1" aria-label="Registration steps">{steps.map((label,index)=><li key={label} className="text-center"><div className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${index<=step?'bg-brand-950 text-white':'bg-gray-200 text-gray-500'}`}>{index<step?<CheckCircleIcon className="h-4 w-4"/>:index+1}</div><span className="mt-1 hidden text-[11px] font-medium text-gray-600 sm:block">{label}</span></li>)}</ol>
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">{error&&<div className="mb-5 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+      {step===0&&<section className="grid gap-4 sm:grid-cols-2"><h2 className="sm:col-span-2 text-xl font-bold text-brand-950">Personal information</h2>{field('First name','first_name')}{field('Middle name','middle_name','text',false)}{field('Last name','last_name')}{field('Date of birth','date_of_birth','date')}{field('Country of residence','residence_country')}{field('Nationality','nationality','text',false)}</section>}
+      {step===1&&<section className="grid gap-4 sm:grid-cols-2"><h2 className="sm:col-span-2 text-xl font-bold text-brand-950">Contact information</h2>{field('Email address','email','email')}{field('Telephone number','phone','tel')}{field('Residential address','address_line1')}{field('City','city')}{field('State or region','state_region')}{field('Postal code','postal_code')}{field('Country','address_country')}</section>}
+      {step===2&&<section className="grid gap-4 sm:grid-cols-2"><h2 className="sm:col-span-2 text-xl font-bold text-brand-950">Employment and account preferences</h2><label className="text-sm font-medium text-gray-700">Employment status *<select value={form.employment_status} onChange={e=>set('employment_status',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option value="">Select status</option><option>Employed</option><option>Self-employed</option><option>Student</option><option>Retired</option><option>Other</option></select></label>{field('Occupation','occupation')}{field('Employer name','employer_name','text',false)}<label className="text-sm font-medium text-gray-700">Monthly income range *<select value={form.monthly_income_range} onChange={e=>set('monthly_income_range',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option value="">Select range</option><option>Under 2,500</option><option>2,500–4,999</option><option>5,000–9,999</option><option>10,000+</option></select></label><label className="text-sm font-medium text-gray-700">Source of income *<select value={form.income_source_category} onChange={e=>set('income_source_category',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option value="">Select source</option><option>Employment</option><option>Self-employment</option><option>Retirement</option><option>Other</option></select></label><label className="text-sm font-medium text-gray-700">Preferred account type<select value={form.preferred_account_type} onChange={e=>set('preferred_account_type',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option value="everyday">Checking (Everyday)</option><option value="savings">Savings</option><option value="both">Checking &amp; Savings</option></select></label><label className="text-sm font-medium text-gray-700">Display currency<select value={form.display_currency} onChange={e=>set('display_currency',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option>USD</option><option>CAD</option><option>EUR</option><option>GBP</option></select></label><label className="sm:col-span-2 text-sm font-medium text-gray-700">Password *<input type="password" autoComplete="new-password" value={form.password} onChange={e=>set('password',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"/><span className="mt-1 block text-xs font-normal text-gray-500">At least 8 characters, one uppercase letter, and one number.</span></label><label className="sm:col-span-2 text-sm font-medium text-gray-700">Confirm password *<input type="password" autoComplete="new-password" value={form.confirm_password} onChange={e=>set('confirm_password',e.target.value)} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"/></label><label className="sm:col-span-2 flex gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.email_notifications} onChange={e=>set('email_notifications',e.target.checked)}/> Receive account notifications by email</label></section>}
+      {step===3&&<section><h2 className="text-xl font-bold text-brand-950">Supporting document</h2><div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Do not upload real identity documents.</strong> This platform does not perform identity verification. Do not upload government-issued ID, Social Security numbers, passports, bank statements, or payment-card information. Use a placeholder image or document only.</div><label className="mt-5 flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-brand-200 p-7 text-center hover:bg-brand-50"><DocumentArrowUpIcon className="h-8 w-8 text-brand-700"/><span className="mt-2 font-semibold text-brand-950">Choose a document</span><span className="mt-1 text-xs text-gray-500">PDF, JPG, or PNG · maximum 2 MB</span><input className="sr-only" type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>setSampleFile(e.target.files?.[0]||null)}/></label>{sampleFile&&<div className="mt-4 rounded-xl bg-gray-50 p-3 text-sm text-gray-700"><p className="font-semibold">{sampleFile.name}</p><p>{Math.ceil(sampleFile.size/1024)} KB · ready for upload</p>{preview&&<img src={preview} alt="Document preview" className="mt-3 max-h-40 rounded border"/>}</div>}<p className="mt-4 text-xs text-gray-500">Your upload is received and stored securely. Documents are not identity-verified on this platform.</p></section>}
+      {step===4&&<section className="space-y-4"><h2 className="text-xl font-bold text-brand-950">Review and confirm</h2><div className="rounded-xl bg-gray-50 p-4 text-sm leading-6 text-gray-700"><p><strong>Name:</strong> {form.first_name} {form.middle_name} {form.last_name}</p><p><strong>Contact:</strong> {form.email} · {form.phone}</p><p><strong>Address:</strong> {form.address_line1}, {form.city}, {form.state_region} {form.postal_code}, {form.address_country}</p><p><strong>Profile:</strong> {form.employment_status}, {form.occupation}; {form.monthly_income_range}; {form.income_source_category}</p><p><strong>Account type:</strong> {form.preferred_account_type === 'savings' ? 'Savings Account' : form.preferred_account_type === 'both' ? 'Checking &amp; Savings' : 'Checking Account'}</p><p><strong>Document:</strong> {sampleFile?.name}</p></div><label className="flex gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.accepted_terms} onChange={e=>set('accepted_terms',e.target.checked)}/> I accept the terms and conditions of DBDA Online Banking.</label><label className="flex gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.accepted_privacy} onChange={e=>set('accepted_privacy',e.target.checked)}/> I have read the privacy notice and confirm that my uploaded document does not contain real sensitive identity information.</label></section>}
+      {step===3&&<label className="mt-4 block text-sm font-medium text-gray-700">Document type<select value={documentType} onChange={e=>setDocumentType(e.target.value as 'sample_identity'|'sample_address')} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5"><option value="sample_identity">Identity document</option><option value="sample_address">Address document</option></select></label>}
+      <div className="mt-7 flex items-center justify-between border-t pt-5"><button type="button" onClick={()=>setStep(current=>Math.max(0,current-1))} disabled={step===0||busy} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-950 disabled:opacity-30"><ChevronLeftIcon className="h-4 w-4"/>Back</button>{step<4?<button type="button" onClick={next} className="inline-flex items-center gap-1 rounded-xl bg-brand-950 px-5 py-2.5 text-sm font-bold text-white">Continue<ChevronRightIcon className="h-4 w-4"/></button>:<button type="button" onClick={submit} disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-brand-950 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"><ShieldCheckIcon className="h-4 w-4"/>{busy?'Creating account…':'Create account'}</button>}</div>
+    </div><p className="mt-5 text-center text-sm text-gray-600">Already registered? <Link to="/auth/login" className="font-semibold text-brand-950">Sign in</Link></p></div>
 }

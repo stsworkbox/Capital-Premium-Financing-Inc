@@ -40,7 +40,7 @@ function SelectField({ label, fieldName, options, error, ...rest }: SelectFieldP
       </label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
@@ -48,7 +48,7 @@ function SelectField({ label, fieldName, options, error, ...rest }: SelectFieldP
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
     </div>
   )
 }
@@ -91,11 +91,11 @@ export default function Step8References() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
 
         {/* Info banner */}
-        <div className="flex items-start gap-3 p-4 bg-brand-50 border border-brand-100 rounded-2xl">
-          <InformationCircleIcon className="h-5 w-5 text-brand-700 flex-shrink-0 mt-0.5" />
+        <div className="flex items-start gap-3 p-4 rounded-2xl border" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.04),rgba(30,58,138,0.06))', borderColor: 'rgba(10,22,40,0.10)' }}>
+          <InformationCircleIcon className="h-5 w-5 flex-shrink-0 mt-0.5" style={{ color: '#0A1628' }} />
           <div>
-            <p className="text-sm font-semibold text-brand-800 mb-0.5">Why we need references</p>
-            <p className="text-sm text-brand-700">
+            <p className="text-sm font-semibold mb-0.5" style={{ color: '#0A1628' }}>Why we need references</p>
+            <p className="text-sm" style={{ color: '#1e3a8a' }}>
               Personal references help us verify your identity and character. References should
               not be family members living at the same address. We may contact them during
               the review process.
@@ -104,7 +104,7 @@ export default function Step8References() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <UserGroupIcon className="h-5 w-5 text-brand-700" />
+          <UserGroupIcon className="h-5 w-5" style={{ color: '#0A1628' }} />
           <p className="text-sm font-semibold text-gray-700">
             Please provide two personal references
           </p>
@@ -112,13 +112,13 @@ export default function Step8References() {
 
         {/* ── Reference 1 ── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center flex-shrink-0">
-              <span className="text-brand-700 font-bold text-sm">1</span>
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <span className="text-white font-bold text-sm">1</span>
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Reference 1</h3>
-              <p className="text-xs text-gray-400">Primary personal reference</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Reference 1</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Primary personal reference</p>
             </div>
           </div>
 
@@ -167,13 +167,13 @@ export default function Step8References() {
 
         {/* ── Reference 2 ── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center flex-shrink-0">
-              <span className="text-brand-700 font-bold text-sm">2</span>
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <span className="text-white font-bold text-sm">2</span>
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Reference 2</h3>
-              <p className="text-xs text-gray-400">Secondary personal reference</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Reference 2</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Secondary personal reference</p>
             </div>
           </div>
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Squares2X2Icon, DocumentTextIcon, UsersIcon,
+  Squares2X2Icon, DocumentTextIcon, UsersIcon, BanknotesIcon, ChatBubbleLeftRightIcon, ClipboardDocumentCheckIcon,
   Cog6ToothIcon, ArrowRightOnRectangleIcon, Bars3Icon,
   XMarkIcon, ChevronDownIcon,
 } from '@heroicons/react/24/outline'
@@ -13,6 +13,9 @@ const navItems = [
   { label: 'Dashboard',    to: '/admin',              icon: Squares2X2Icon,  end: true },
   { label: 'Applications', to: '/admin/applications', icon: DocumentTextIcon },
   { label: 'Users',        to: '/admin/users',        icon: UsersIcon },
+  { label: 'Onboarding',   to: '/admin/onboarding',   icon: ClipboardDocumentCheckIcon },
+  { label: 'Account Activity', to: '/admin/demo-banking', icon: BanknotesIcon },
+  { label: 'Support',      to: '/admin/support',      icon: ChatBubbleLeftRightIcon },
   { label: 'Settings',     to: '/admin/settings',     icon: Cog6ToothIcon },
 ]
 
@@ -20,6 +23,9 @@ const pageTitles: Record<string, string> = {
   '/admin': 'Admin Dashboard',
   '/admin/applications': 'Applications',
   '/admin/users': 'Users',
+  '/admin/onboarding': 'Onboarding Review',
+  '/admin/demo-banking': 'Account Activity',
+  '/admin/support': 'Support Tickets',
   '/admin/settings': 'Settings',
 }
 
@@ -46,7 +52,7 @@ export default function AdminLayout() {
         </div>
         <div>
           <p className="text-white font-bold text-sm leading-tight">Admin Portal</p>
-          <p className="text-gold-400 text-xs leading-tight">Capital Premium</p>
+          <p className="text-gold-400 text-xs leading-tight">DBDA Enterprises LLC</p>
         </div>
       </div>
 
@@ -85,7 +91,7 @@ export default function AdminLayout() {
   return (
     <div className="flex min-h-screen bg-gray-50">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 fixed top-0 left-0 h-full bg-hero-gradient border-r border-white/10 z-40 overflow-hidden">
+      <aside className="hidden lg:flex flex-col w-64 fixed top-[var(--corporate-header-height)] left-0 h-[calc(100%-var(--corporate-header-height))] bg-hero-gradient border-r border-white/10 z-40 overflow-hidden">
         <SidebarContent />
       </aside>
       <div className="hidden lg:block w-64 flex-shrink-0" />
@@ -98,7 +104,7 @@ export default function AdminLayout() {
               className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
               onClick={() => setMobileOpen(false)} />
             <motion.aside initial={{ x: -280 }} animate={{ x: 0 }} exit={{ x: -280 }} transition={{ duration: 0.25 }}
-              className="lg:hidden fixed top-0 left-0 h-full w-64 bg-hero-gradient border-r border-white/10 z-50 overflow-hidden">
+              className="lg:hidden fixed top-[var(--corporate-header-height)] left-0 h-[calc(100%-var(--corporate-header-height))] w-64 bg-hero-gradient border-r border-white/10 z-50 overflow-hidden">
               <button onClick={() => setMobileOpen(false)} className="absolute top-4 right-4 w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-white/60 hover:text-white">
                 <XMarkIcon className="h-4 w-4" />
               </button>
@@ -110,7 +116,7 @@ export default function AdminLayout() {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm flex items-center px-4 md:px-6 gap-4">
+        <header className="sticky top-[var(--corporate-header-height)] z-30 h-16 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm flex items-center px-4 md:px-6 gap-4">
           <button onClick={() => setMobileOpen(true)} className="lg:hidden p-2 rounded-lg text-gray-500 hover:bg-gray-100">
             <Bars3Icon className="h-5 w-5" />
           </button>

@@ -39,7 +39,7 @@ export default function WelcomeCard() {
             {user?.first_name} {user?.last_name} 👋
           </h2>
           <p className="text-white/60 text-sm max-w-md leading-relaxed">
-            Welcome back to your Capital Premium portal. You have{' '}
+            Welcome back to your DBDA Enterprises LLC portal. You have{' '}
             <span className="text-gold-300 font-semibold">3 unread messages</span> and{' '}
             <span className="text-gold-300 font-semibold">2 pending documents</span> awaiting action.
           </p>

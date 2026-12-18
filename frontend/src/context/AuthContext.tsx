@@ -13,7 +13,7 @@ interface AuthContextValue {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
-  login: (data: LoginRequest) => Promise<void>
+  login: (data: LoginRequest) => Promise<User>
   register: (data: RegisterRequest) => Promise<void>
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
@@ -31,13 +31,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(profile)
     } catch {
       setUser(null)
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
+      sessionStorage.removeItem('access_token')
+      sessionStorage.removeItem('refresh_token')
     }
   }, [])
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token')
+    const token = sessionStorage.getItem('access_token')
     if (token) {
       refreshUser().finally(() => setIsLoading(false))
     } else {
@@ -47,13 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (data: LoginRequest) => {
     const tokens = await authService.login(data)
-    localStorage.setItem('access_token', tokens.access_token)
-    localStorage.setItem('refresh_token', tokens.refresh_token)
+    sessionStorage.setItem('access_token', tokens.access_token)
+    sessionStorage.setItem('refresh_token', tokens.refresh_token)
     if (data.remember_me) {
-      localStorage.setItem('remember_me', 'true')
+      sessionStorage.setItem('remember_me', 'true')
     }
     const profile = await authService.getProfile()
     setUser(profile)
+    return profile
   }, [])
 
   const register = useCallback(async (data: RegisterRequest) => {
@@ -63,8 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: data.email,
       password: data.password,
     })
-    localStorage.setItem('access_token', tokens.access_token)
-    localStorage.setItem('refresh_token', tokens.refresh_token)
+    sessionStorage.setItem('access_token', tokens.access_token)
+    sessionStorage.setItem('refresh_token', tokens.refresh_token)
     const profile = await authService.getProfile()
     setUser(profile)
   }, [])

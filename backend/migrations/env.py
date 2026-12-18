@@ -11,6 +11,7 @@ from app.core.config import settings       # noqa: E402
 from app.database.base import Base         # noqa: E402, F401
 import app.models.user                     # noqa: F401, E402
 import app.models.loan_application         # noqa: F401, E402
+import app.models.customer_engagement      # noqa: F401, E402
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)

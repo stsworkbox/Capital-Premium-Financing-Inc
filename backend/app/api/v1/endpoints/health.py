@@ -13,13 +13,15 @@ def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
         db_status = "healthy"
-    except Exception as exc:
-        db_status = f"error: {exc}"
+    except Exception:
+        db_status = "unavailable"
 
     return {
-        "status": "healthy",
+        "status": "healthy" if db_status == "healthy" else "unavailable",
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
         "database": db_status,
+        "banking_mode": "demonstration",
+        "financial_execution_enabled": False,
     }

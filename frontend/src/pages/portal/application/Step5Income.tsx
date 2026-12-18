@@ -47,7 +47,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
       </label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
@@ -57,7 +57,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
           </option>
         ))}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-gray-400">{hint}</p>}
     </div>
   )
@@ -98,13 +98,13 @@ export default function Step5Income() {
 
         {/* Primary income */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <BanknotesIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <BanknotesIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Income Information</h3>
-              <p className="text-xs text-gray-400">Gross income before taxes and deductions</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Income Information</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Gross income before taxes and deductions</p>
             </div>
           </div>
 
@@ -122,12 +122,12 @@ export default function Step5Income() {
                   min="0"
                   step="0.01"
                   placeholder="5,000.00"
-                  className={`input-field pl-8 ${errors.monthly_gross_income ? 'border-red-400 focus:ring-red-500' : ''}`}
+                  className={`input-field pl-8 ${errors.monthly_gross_income ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
                   {...register('monthly_gross_income')}
                 />
               </div>
               {errors.monthly_gross_income && (
-                <p className="mt-1.5 text-sm text-red-600" role="alert">
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
                   {errors.monthly_gross_income.message}
                 </p>
               )}
@@ -205,13 +205,13 @@ export default function Step5Income() {
 
         {/* Pay schedule */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <CalendarDaysIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <CalendarDaysIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Pay Schedule</h3>
-              <p className="text-xs text-gray-400">Helps us schedule repayments around your income</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Pay Schedule</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Helps us schedule repayments around your income</p>
             </div>
           </div>
 
@@ -253,9 +253,9 @@ export default function Step5Income() {
         </div>
 
         {/* Info notice */}
-        <div className="flex items-start gap-3 p-4 bg-brand-50 border border-brand-100 rounded-2xl">
-          <InformationCircleIcon className="h-5 w-5 text-brand-700 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-brand-700">
+        <div className="flex items-start gap-3 p-4 rounded-2xl border" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.04),rgba(30,58,138,0.06))', borderColor: 'rgba(10,22,40,0.10)' }}>
+          <InformationCircleIcon className="h-5 w-5 flex-shrink-0 mt-0.5" style={{ color: '#0A1628' }} />
+          <p className="text-sm" style={{ color: '#0A1628' }}>
             Income details help us determine your eligibility and calculate a repayment plan
             that fits your budget. All figures are treated as estimates at this stage.
           </p>

@@ -50,8 +50,8 @@ export const authService = {
     try {
       await api.post('/auth/logout')
     } finally {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
+      sessionStorage.removeItem('access_token')
+      sessionStorage.removeItem('refresh_token')
     }
   },
 

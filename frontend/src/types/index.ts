@@ -33,6 +33,47 @@ export interface RegisterRequest {
   phone?: string
   password: string
   confirm_password: string
+  onboarding?: OnboardingProfileInput
+}
+
+export interface OnboardingProfileInput {
+  middle_name?: string
+  date_of_birth: string
+  residence_country: string
+  nationality?: string
+  address_line1: string
+  city: string
+  state_region: string
+  postal_code: string
+  address_country: string
+  employment_status: string
+  occupation: string
+  employer_name?: string
+  monthly_income_range: string
+  income_source_category: string
+  preferred_account_type: 'everyday' | 'savings' | 'both'
+  display_currency: 'USD' | 'CAD' | 'EUR' | 'GBP'
+  email_notifications: boolean
+  accepted_terms: boolean
+  accepted_privacy: boolean
+}
+
+export interface OnboardingDocument {
+  id: string
+  document_type: string
+  original_name: string
+  content_type: string
+  size_bytes: number
+  status: string
+  created_at: string
+}
+
+export interface OnboardingProfile extends Omit<OnboardingProfileInput, 'accepted_terms' | 'accepted_privacy'> {
+  onboarding_status: string
+  sample_document_status: string
+  customer_status_message: string | null
+  documents: OnboardingDocument[]
+  updated_at: string
 }
 
 export interface ForgotPasswordRequest {

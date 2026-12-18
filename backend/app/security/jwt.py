@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 from typing import Any
 from jose import JWTError, jwt
 from app.core.config import settings
@@ -28,6 +29,11 @@ def create_password_reset_token(email: str) -> str:
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+
+
+def token_fingerprint(token: str) -> str:
+    """Store one-way fingerprints of bearer tokens, never the bearer token itself."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def verify_password_reset_token(token: str) -> str | None:

@@ -46,7 +46,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
       </label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
@@ -56,7 +56,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
           </option>
         ))}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-gray-400">{hint}</p>}
     </div>
   )
@@ -190,13 +190,13 @@ export default function Step6LoanDetails() {
 
         {/* Loan details */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <CurrencyDollarIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <CurrencyDollarIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Loan Details</h3>
-              <p className="text-xs text-gray-400">Tell us about the financing you need</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Loan Details</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Tell us about the financing you need</p>
             </div>
           </div>
 
@@ -229,12 +229,12 @@ export default function Step6LoanDetails() {
                   min="1000"
                   step="500"
                   placeholder="25,000"
-                  className={`input-field pl-8 ${errors.loan_amount ? 'border-red-400 focus:ring-red-500' : ''}`}
+                  className={`input-field pl-8 ${errors.loan_amount ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
                   {...register('loan_amount')}
                 />
               </div>
               {errors.loan_amount && (
-                <p className="mt-1.5 text-sm text-red-600" role="alert">
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
                   {errors.loan_amount.message}
                 </p>
               )}
@@ -302,11 +302,14 @@ export default function Step6LoanDetails() {
 
         {/* Additional info */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <DocumentTextIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <DocumentTextIcon className="h-5 w-5 text-white" />
             </div>
-            <h3 className="font-bold text-gray-900">Additional Information</h3>
+            <div>
+              <h3 className="font-display font-bold text-gray-900 text-base">Additional Information</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Help our underwriting team understand your needs</p>
+            </div>
           </div>
 
           <SelectField
@@ -333,7 +336,7 @@ export default function Step6LoanDetails() {
             />
             <div className="flex justify-between mt-1">
               {errors.additional_notes && (
-                <p className="text-sm text-red-600" role="alert">{errors.additional_notes.message}</p>
+                <p className="text-xs text-red-600" role="alert">{errors.additional_notes.message}</p>
               )}
               <p className="text-xs text-gray-400 ml-auto">
                 {watchedNotes.length}/500

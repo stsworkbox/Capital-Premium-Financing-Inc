@@ -157,12 +157,12 @@ export const mockMessages: Message[] = [
   },
   {
     id: 'msg-004',
-    subject: 'Welcome to Capital Premium Financing',
+    subject: 'Welcome to DBDA Enterprises LLC',
     body: 'Welcome! Your account has been created. Your dedicated advisor Richard Aldridge will reach out shortly to discuss your financing goals.',
     direction: 'inbound',
     read: false,
     created_at: '2024-01-10T09:30:00Z',
-    sender_name: 'Capital Premium Team',
+    sender_name: 'DBDA Enterprises LLC Team',
     sender_avatar: null,
   },
   {

@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import CorporateHeader from '@/components/layout/CorporateHeader'
 import { Suspense, lazy } from 'react'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { ToastProvider } from '@/components/ui/Toast'
@@ -17,11 +18,10 @@ import HomePage from '@/pages/landing/HomePage'
 
 // ─── Lazy-loaded pages ───────────────────────────────────────────────────────
 const AboutPage          = lazy(() => import('@/pages/landing/AboutPage'))
-const LoanProductsPage   = lazy(() => import('@/pages/landing/LoanProductsPage'))
-const HowItWorksPage     = lazy(() => import('@/pages/landing/HowItWorksPage'))
-const FAQPage            = lazy(() => import('@/pages/landing/FAQPage'))
+const ServicesPage       = lazy(() => import('@/pages/landing/ServicesPage'))
 const ContactPage        = lazy(() => import('@/pages/landing/ContactPage'))
-const EligibilityPage    = lazy(() => import('@/pages/landing/EligibilityPage'))
+const PrivacyPage        = lazy(() => import('@/pages/landing/LegalPages').then(module => ({ default: module.PrivacyPage })))
+const TermsPage          = lazy(() => import('@/pages/landing/LegalPages').then(module => ({ default: module.TermsPage })))
 
 const LoginPage          = lazy(() => import('@/pages/auth/LoginPage'))
 const RegisterPage       = lazy(() => import('@/pages/auth/RegisterPage'))
@@ -30,19 +30,20 @@ const ResetPasswordPage  = lazy(() => import('@/pages/auth/ResetPasswordPage'))
 const VerifyEmailPage    = lazy(() => import('@/pages/auth/VerifyEmailPage'))
 
 const DashboardPage      = lazy(() => import('@/pages/portal/DashboardPage'))
-const ApplyPage          = lazy(() => import('@/pages/portal/ApplyPage'))
-const ApplicationsPage   = lazy(() => import('@/pages/portal/ApplicationsPage'))
-const DocumentsPage      = lazy(() => import('@/pages/portal/DocumentsPage'))
-const MessagesPage       = lazy(() => import('@/pages/portal/MessagesPage'))
 const NotificationsPage  = lazy(() => import('@/pages/portal/NotificationsPage'))
+const SupportPage        = lazy(() => import('@/pages/portal/SupportPage'))
 const ProfilePage        = lazy(() => import('@/pages/portal/ProfilePage'))
+const OnboardingPage     = lazy(() => import('@/pages/portal/OnboardingPage'))
 const SettingsPage       = lazy(() => import('@/pages/portal/SettingsPage'))
 
 const AdminDashboardPage         = lazy(() => import('@/pages/admin/AdminDashboardPage'))
 const AdminApplicationsPage      = lazy(() => import('@/pages/admin/AdminApplicationsPage'))
 const AdminApplicationDetailsPage = lazy(() => import('@/pages/admin/AdminApplicationDetailsPage'))
 const AdminUsersPage             = lazy(() => import('@/pages/admin/AdminUsersPage'))
+const AdminOnboardingPage        = lazy(() => import('@/pages/admin/AdminOnboardingPage'))
 const AdminSettingsPage          = lazy(() => import('@/pages/admin/AdminSettingsPage'))
+const AdminDemoBankingPage       = lazy(() => import('@/pages/admin/AdminDemoBankingPage'))
+const AdminSupportPage           = lazy(() => import('@/pages/admin/AdminSupportPage'))
 
 // ─── Suspense fallback ────────────────────────────────────────────────────────
 function PageLoader() {
@@ -58,7 +59,7 @@ function AdminGuard() {
   const { isAuthenticated, isLoading, user } = useAuth()
   if (isLoading) return <PageLoader />
   if (!isAuthenticated) return <Navigate to="/auth/login" replace />
-  if (user?.role !== 'admin' && user?.role !== 'advisor') {
+  if (user?.role !== 'admin') {
     return <Navigate to="/portal" replace />
   }
   return <AdminLayout />
@@ -67,7 +68,7 @@ function AdminGuard() {
 // ─── App ─────────────────────────────────────────────────────────────────────
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter><div className="ecosystem-shell"><CorporateHeader />
       <ToastProvider>
         <AuthProvider>
           <Suspense fallback={<PageLoader />}>
@@ -76,11 +77,14 @@ export default function App() {
               <Route element={<PublicLayout />}>
                 <Route index element={<HomePage />} />
                 <Route path="/about"        element={<AboutPage />} />
-                <Route path="/loan-products" element={<LoanProductsPage />} />
-                <Route path="/how-it-works" element={<HowItWorksPage />} />
-                <Route path="/faq"          element={<FAQPage />} />
+                <Route path="/services"     element={<ServicesPage />} />
                 <Route path="/contact"      element={<ContactPage />} />
-                <Route path="/eligibility"  element={<EligibilityPage />} />
+                <Route path="/privacy"      element={<PrivacyPage />} />
+                <Route path="/terms"        element={<TermsPage />} />
+                <Route path="/loan-products" element={<Navigate to="/" replace />} />
+                <Route path="/how-it-works" element={<Navigate to="/" replace />} />
+                <Route path="/faq"          element={<Navigate to="/" replace />} />
+                <Route path="/eligibility"  element={<Navigate to="/" replace />} />
               </Route>
 
               {/* ── Auth (guest-only) ── */}
@@ -99,12 +103,14 @@ export default function App() {
               {/* ── Customer portal ── */}
               <Route path="/portal" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
                 <Route index            element={<DashboardPage />} />
-                <Route path="apply"         element={<ApplyPage />} />
-                <Route path="applications"  element={<ApplicationsPage />} />
-                <Route path="documents"     element={<DocumentsPage />} />
-                <Route path="messages"      element={<MessagesPage />} />
+                <Route path="apply"         element={<Navigate to="/portal" replace />} />
+                <Route path="applications"  element={<Navigate to="/portal" replace />} />
+                <Route path="documents"     element={<Navigate to="/portal" replace />} />
+                <Route path="messages"      element={<Navigate to="/portal/support" replace />} />
                 <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="support"       element={<SupportPage />} />
                 <Route path="profile"       element={<ProfilePage />} />
+                <Route path="onboarding"    element={<OnboardingPage />} />
                 <Route path="settings"      element={<SettingsPage />} />
               </Route>
 
@@ -114,6 +120,9 @@ export default function App() {
                 <Route path="applications"     element={<AdminApplicationsPage />} />
                 <Route path="applications/:id" element={<AdminApplicationDetailsPage />} />
                 <Route path="users"            element={<AdminUsersPage />} />
+                <Route path="onboarding"       element={<AdminOnboardingPage />} />
+                <Route path="demo-banking"     element={<AdminDemoBankingPage />} />
+                <Route path="support"          element={<AdminSupportPage />} />
                 <Route path="settings"         element={<AdminSettingsPage />} />
               </Route>
 
@@ -124,6 +133,6 @@ export default function App() {
           </Suspense>
         </AuthProvider>
       </ToastProvider>
-    </BrowserRouter>
+    </div></BrowserRouter>
   )
 }

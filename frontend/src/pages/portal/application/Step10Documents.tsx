@@ -159,10 +159,10 @@ function UploadCard({
       className={cn(
         'rounded-2xl border-2 p-5 transition-all duration-200',
         uploaded
-          ? 'bg-green-50 border-green-200'
+          ? 'bg-emerald-50 border-emerald-200'
           : dragOver
-            ? 'bg-brand-50 border-brand-400 scale-[1.01]'
-            : 'bg-white border-gray-200 hover:border-brand-300',
+            ? 'border-[#0A1628] scale-[1.01]'
+            : 'bg-white border-gray-200 hover:border-gray-300',
       )}
       onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
       onDragLeave={() => setDragOver(false)}
@@ -172,11 +172,11 @@ function UploadCard({
         {/* Icon */}
         <div className={cn(
           'w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0',
-          uploaded ? 'bg-green-100' : 'bg-brand-50',
-        )}>
+          uploaded ? 'bg-emerald-100' : '',
+        )} style={!uploaded ? { background: 'linear-gradient(135deg,rgba(10,22,40,0.08),rgba(30,58,138,0.10))' } : {}}>
           {uploaded
-            ? <CheckCircleIcon className="h-6 w-6 text-green-600" />
-            : <DocumentIcon className="h-6 w-6 text-brand-700" />}
+            ? <CheckCircleIcon className="h-6 w-6 text-emerald-600" />
+            : <DocumentIcon className="h-6 w-6" style={{ color: '#0A1628' }} />}
         </div>
 
         {/* Info */}
@@ -186,7 +186,7 @@ function UploadCard({
               <p className="text-sm font-bold text-gray-900 flex items-center gap-2">
                 {slot.label}
                 {slot.required && (
-                  <span className="text-[10px] font-semibold bg-brand-100 text-brand-700 px-1.5 py-0.5 rounded-full">
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: 'rgba(10,22,40,0.08)', color: '#0A1628' }}>
                     Required
                   </span>
                 )}
@@ -198,9 +198,9 @@ function UploadCard({
           {/* File info or accepted formats */}
           {uploaded ? (
             <div className="mt-2 flex items-center gap-2">
-              <p className="text-xs text-green-700 font-semibold truncate">{uploaded.name}</p>
-              <span className="text-xs text-green-600">·</span>
-              <p className="text-xs text-green-600 flex-shrink-0">{formatBytes(uploaded.size)}</p>
+              <p className="text-xs text-emerald-700 font-semibold truncate">{uploaded.name}</p>
+              <span className="text-xs text-emerald-600">·</span>
+              <p className="text-xs text-emerald-600 flex-shrink-0">{formatBytes(uploaded.size)}</p>
             </div>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1.5">
@@ -213,13 +213,14 @@ function UploadCard({
             <div className="mt-2">
               <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
                 <motion.div
-                  className="h-full bg-brand-600 rounded-full"
+                  className="h-full rounded-full"
+                  style={{ background: 'linear-gradient(90deg,#0A1628,#1e3a8a)' }}
                   initial={{ width: 0 }}
                   animate={{ width: `${progress}%` }}
                   transition={{ duration: 0.15 }}
                 />
               </div>
-              <p className="text-xs text-brand-600 mt-1">Uploading… {progress}%</p>
+              <p className="text-xs mt-1" style={{ color: '#0A1628' }}>Uploading… {progress}%</p>
             </div>
           )}
 
@@ -240,7 +241,7 @@ function UploadCard({
                 type="button"
                 onClick={() => inputRef.current?.click()}
                 title="Replace file"
-                className="p-2 rounded-lg bg-white border border-green-200 text-green-600 hover:bg-green-100 transition-colors"
+                className="p-2 rounded-lg bg-white border border-emerald-200 text-emerald-600 hover:bg-emerald-50 transition-colors"
               >
                 <ArrowPathIcon className="h-4 w-4" />
               </button>
@@ -258,7 +259,8 @@ function UploadCard({
               type="button"
               onClick={() => inputRef.current?.click()}
               disabled={progress !== null}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl disabled:opacity-50 text-white text-xs font-semibold transition-opacity"
+              style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}
             >
               <ArrowUpTrayIcon className="h-3.5 w-3.5" />
               Upload
@@ -309,16 +311,21 @@ export default function Step10Documents() {
       {/* Header summary */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-5">
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <h3 className="font-bold text-gray-900">Document Upload Center</h3>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Upload the required documents to support your application.
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <ArrowUpTrayIcon className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <h3 className="font-display font-bold text-gray-900 text-base">Document Upload Center</h3>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Upload the required documents to support your application.
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-center bg-brand-50 rounded-xl px-4 py-2">
-              <p className="text-xl font-display font-bold text-brand-700">{uploadedCount}</p>
-              <p className="text-xs text-brand-600">Uploaded</p>
+            <div className="text-center rounded-xl px-4 py-2" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.06),rgba(30,58,138,0.08))' }}>
+              <p className="text-xl font-display font-bold" style={{ color: '#0A1628' }}>{uploadedCount}</p>
+              <p className="text-xs" style={{ color: '#1e3a8a' }}>Uploaded</p>
             </div>
             <div className="text-center bg-gray-50 rounded-xl px-4 py-2">
               <p className="text-xl font-display font-bold text-gray-700">{UPLOAD_SLOTS.length}</p>
@@ -331,7 +338,8 @@ export default function Step10Documents() {
         <div className="mt-4">
           <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-brand-700 to-brand-500"
+              className="h-full rounded-full"
+              style={{ background: 'linear-gradient(90deg,#0A1628,#C9A84C)' }}
               animate={{ width: `${(uploadedCount / UPLOAD_SLOTS.length) * 100}%` }}
               transition={{ duration: 0.4 }}
             />

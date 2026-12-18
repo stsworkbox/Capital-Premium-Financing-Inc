@@ -114,10 +114,10 @@ export default function FAQSection() {
                   📞 +1 (800) 555-0100
                 </a>
                 <a
-                  href="mailto:info@capitalpremium.com"
+                  href="/contact"
                   className="flex items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-900 transition-colors"
                 >
-                  ✉️ info@capitalpremium.com
+                  ✉️ Support contact pending verification
                 </a>
               </div>
             </div>

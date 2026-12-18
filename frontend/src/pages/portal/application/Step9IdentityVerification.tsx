@@ -48,13 +48,13 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
       <label htmlFor={fieldName} className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-gray-400">{hint}</p>}
     </div>
   )
@@ -88,7 +88,7 @@ function ConsentCheckbox({
         />
         <span className="text-sm text-gray-700 leading-relaxed">{label}</span>
       </label>
-      {error && <p className="mt-1.5 text-sm text-red-600 ml-8" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 ml-8" role="alert">{error}</p>}
     </div>
   )
 }
@@ -154,13 +154,13 @@ export default function Step9IdentityVerification() {
 
         {/* Government ID */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <IdentificationIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <IdentificationIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Government Identification</h3>
-              <p className="text-xs text-gray-400">Primary government-issued photo ID</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Government Identification</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Primary government-issued photo ID</p>
             </div>
           </div>
 
@@ -233,13 +233,13 @@ export default function Step9IdentityVerification() {
 
         {/* SSN optional */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-4">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-green-50 flex items-center justify-center">
-              <ShieldCheckIcon className="h-5 w-5 text-green-600" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
+              <ShieldCheckIcon className="h-5 w-5 text-emerald-600" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Social Security Number</h3>
-              <p className="text-xs text-gray-400">Optional — provides faster verification</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Social Security Number</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Optional — provides faster verification</p>
             </div>
           </div>
 
@@ -256,7 +256,15 @@ export default function Step9IdentityVerification() {
 
         {/* Consent + authorization */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-4">
-          <h3 className="font-bold text-gray-900 mb-3">Authorization & Consent</h3>
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <ShieldCheckIcon className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <h3 className="font-display font-bold text-gray-900 text-base">Authorization & Consent</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Please read and confirm each statement</p>
+            </div>
+          </div>
 
           <ConsentCheckbox
             id="confirm_correct"
@@ -267,14 +275,14 @@ export default function Step9IdentityVerification() {
           />
           <ConsentCheckbox
             id="authorize_verify"
-            label="I authorize Capital Premium Financing Inc. to verify my identity, employment, income, and credit information as part of my loan application."
+            label="I authorize DBDA Enterprises LLC to verify my identity, employment, income, and credit information as part of my loan application."
             checked={authorizeVerify}
             onChange={(v) => setValue('authorize_verify', v, { shouldValidate: true })}
             error={errors.authorize_verify?.message}
           />
           <ConsentCheckbox
             id="consent_electronic"
-            label="I consent to receive electronic communications, loan documents, and notices from Capital Premium Financing Inc. by email or through the online portal."
+            label="I consent to receive electronic communications, loan documents, and notices from DBDA Enterprises LLC by email or through the online portal."
             checked={consentElectronic}
             onChange={(v) => setValue('consent_electronic', v, { shouldValidate: true })}
             error={errors.consent_electronic?.message}
@@ -283,13 +291,13 @@ export default function Step9IdentityVerification() {
 
         {/* Electronic signature */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <PencilSquareIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <PencilSquareIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Electronic Signature</h3>
-              <p className="text-xs text-gray-400">
+              <h3 className="font-display font-bold text-gray-900 text-base">Electronic Signature</h3>
+              <p className="text-xs text-gray-400 mt-0.5">
                 By typing your full name below you are signing this application electronically.
               </p>
             </div>
@@ -318,9 +326,9 @@ export default function Step9IdentityVerification() {
             />
           </div>
 
-          <div className="flex items-center gap-2 p-3 bg-brand-50 border border-brand-100 rounded-xl">
-            <LockClosedIcon className="h-4 w-4 text-brand-700 flex-shrink-0" />
-            <p className="text-xs text-brand-700">
+          <div className="flex items-center gap-2 p-3 rounded-xl border" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.04),rgba(30,58,138,0.06))', borderColor: 'rgba(10,22,40,0.10)' }}>
+            <LockClosedIcon className="h-4 w-4 flex-shrink-0" style={{ color: '#0A1628' }} />
+            <p className="text-xs" style={{ color: '#0A1628' }}>
               Your electronic signature is legally binding under the Electronic Signatures in Global
               and National Commerce Act (E-SIGN).
             </p>

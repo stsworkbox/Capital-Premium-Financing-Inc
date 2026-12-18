@@ -40,12 +40,13 @@ function ReviewSection({
 }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-premium overflow-hidden">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
-        <h4 className="font-bold text-gray-900 text-sm">{title}</h4>
+      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.03),rgba(30,58,138,0.05))' }}>
+        <h4 className="font-display font-bold text-gray-900 text-sm">{title}</h4>
         <button
           type="button"
           onClick={() => onEdit(step)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 hover:text-brand-800 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+          style={{ color: '#0A1628' }}
         >
           <PencilSquareIcon className="h-3.5 w-3.5" />
           Edit
@@ -78,15 +79,15 @@ function ConsentCheckbox({
     <div>
       <label htmlFor={id} className="flex items-start gap-3 cursor-pointer group">
         <div className={`mt-0.5 w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-colors ${
-          checked ? 'bg-brand-700 border-brand-700' : 'border-gray-300 group-hover:border-brand-400'
-        }`}>
+          checked ? 'border-[#0A1628]' : 'border-gray-300 group-hover:border-gray-400'
+        }`} style={checked ? { background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' } : {}}>
           {checked && <CheckCircleIcon className="h-3.5 w-3.5 text-white" />}
         </div>
         <input type="checkbox" id={id} className="sr-only"
           checked={checked} onChange={(e) => onChange(e.target.checked)} />
         <span className="text-sm text-gray-700 leading-relaxed">{label}</span>
       </label>
-      {error && <p className="mt-1 text-sm text-red-600 ml-8" role="alert">{error}</p>}
+      {error && <p className="mt-1 text-xs text-red-600 ml-8" role="alert">{error}</p>}
     </div>
   )
 }
@@ -108,10 +109,10 @@ function EsigInput({
         defaultValue={defaultValue}
         placeholder="Your full legal name"
         onChange={(e) => onChange(e.target.value)}
-        className={`input-field font-display italic ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field font-display italic ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         aria-invalid={!!error}
       />
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600" role="alert">{error}</p>}
     </div>
   )
 }
@@ -291,7 +292,7 @@ export default function Step11Review() {
           {uploadedDocs.length > 0 ? (
             uploadedDocs.map((d) => (
               <div key={d} className="flex items-center gap-2 py-1.5 border-b border-gray-50 last:border-0">
-                <CheckCircleIcon className="h-4 w-4 text-green-500 flex-shrink-0" />
+                <CheckCircleIcon className="h-4 w-4 text-emerald-500 flex-shrink-0" />
                 <span className="text-xs text-gray-700">{d}</span>
               </div>
             ))
@@ -302,15 +303,18 @@ export default function Step11Review() {
 
         {/* Legal agreements */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-4">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <DocumentTextIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <DocumentTextIcon className="h-5 w-5 text-white" />
             </div>
-            <h3 className="font-bold text-gray-900">Legal Agreements</h3>
+            <div>
+              <h3 className="font-display font-bold text-gray-900 text-base">Legal Agreements</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Please read and confirm each statement</p>
+            </div>
           </div>
 
           <ConsentCheckbox id="agree_terms" checked={agreeTerms}
-            label="I have read and agree to the Terms and Conditions of Capital Premium Financing Inc."
+            label="I have read and agree to the Terms and Conditions of DBDA Enterprises LLC"
             onChange={(v) => setValue('agree_terms', v, { shouldValidate: true })}
             error={errors.agree_terms?.message} />
 
@@ -320,7 +324,7 @@ export default function Step11Review() {
             error={errors.agree_privacy?.message} />
 
           <ConsentCheckbox id="authorize_verify2" checked={authorizeVerify}
-            label="I authorize Capital Premium Financing Inc. and its designated third parties to verify the information provided in this application, including identity, employment, and credit."
+            label="I authorize DBDA Enterprises LLC and its designated third parties to verify the information provided in this application, including identity, employment, and credit."
             onChange={(v) => setValue('authorize_verify', v, { shouldValidate: true })}
             error={errors.authorize_verify?.message} />
 
@@ -332,13 +336,13 @@ export default function Step11Review() {
 
         {/* Electronic signature */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-4">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <LockClosedIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <LockClosedIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Electronic Signature</h3>
-              <p className="text-xs text-gray-400">Typing your name constitutes a legally binding signature</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Electronic Signature</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Typing your name constitutes a legally binding signature</p>
             </div>
           </div>
 
@@ -362,9 +366,9 @@ export default function Step11Review() {
             </div>
           </div>
 
-          <div className="flex items-start gap-2 p-3 bg-green-50 border border-green-100 rounded-xl">
-            <ShieldCheckIcon className="h-4 w-4 text-green-600 flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-green-700">
+          <div className="flex items-start gap-2 p-3 rounded-xl border" style={{ background: 'linear-gradient(135deg,rgba(10,22,40,0.04),rgba(30,58,138,0.06))', borderColor: 'rgba(10,22,40,0.10)' }}>
+            <ShieldCheckIcon className="h-4 w-4 flex-shrink-0 mt-0.5" style={{ color: '#0A1628' }} />
+            <p className="text-xs" style={{ color: '#0A1628' }}>
               Your electronic signature is legally binding under the Electronic Signatures in Global
               and National Commerce Act (E-SIGN Act, 15 U.S.C. § 7001 et seq.).
             </p>

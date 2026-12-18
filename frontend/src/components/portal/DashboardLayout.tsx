@@ -11,6 +11,7 @@ const pageTitles: Record<string, string> = {
   '/portal/documents': 'My Documents',
   '/portal/messages': 'Messages',
   '/portal/notifications': 'Notifications',
+  '/portal/support': 'Customer Support',
   '/portal/profile': 'My Profile',
   '/portal/settings': 'Settings',
 }

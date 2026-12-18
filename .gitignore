@@ -1,3 +1,4 @@
+
 # ─── Node / Frontend ─────────────────────────────────────────────────────────
 node_modules/
 frontend/node_modules/
@@ -42,15 +43,18 @@ backend/app/uploads/files/
 .env.local
 .env.*.local
 backend/.env
+backend/.env.production
+backend/.env.production.*
 !backend/.env.example
+!backend/.env.production.example
 !frontend/.env.example
 
-# ─── Logs ─────────────────────────────────────────────────────────────────────
+# ─── Logs ────────────────────────────────────────────────────────────────────
 *.log
 logs/
 gcm-diagnose.log
 
-# ─── IDE / OS ─────────────────────────────────────────────────────────────────
+# ─── IDE / OS ────────────────────────────────────────────────────────────────
 .vscode/
 .idea/
 *.swp
@@ -59,7 +63,7 @@ gcm-diagnose.log
 Thumbs.db
 desktop.ini
 
-# ─── TypeScript / Vite build cache ────────────────────────────────────────────
+# ─── TypeScript / Vite build cache ───────────────────────────────────────────
 frontend/node_modules/.tmp/
 
 # ─── Pytest / coverage ────────────────────────────────────────────────────────
@@ -70,6 +74,6 @@ htmlcov/
 # ─── Alembic versions (keep tracked) ─────────────────────────────────────────
 # backend/migrations/versions/  ← keep these
 
-# ─── Misc test artefacts ──────────────────────────────────────────────────────
+# ─── Misc test artefacts ─────────────────────────────────────────────────────
 backend/*.txt
 backend/auth_result.txt

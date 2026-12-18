@@ -1,7 +1,8 @@
 import axios from 'axios'
 
+const apiBaseURL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001/api/v1',
+  baseURL: apiBaseURL,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -11,7 +12,8 @@ const api = axios.create({
 // Request interceptor: attach JWT
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('access_token')
+    if (!['get','head','options'].includes((config.method ?? 'get').toLowerCase()) && /(?:^|\/)(?:transfers?|deposits?|withdrawals?|payments?)(?:\/|$)/i.test(config.url ?? '')) return Promise.reject(new Error('Banking operations are unavailable in this demonstration.'))
+    const token = sessionStorage.getItem('access_token')
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -26,23 +28,29 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config
 
-    if (error.response?.status === 401 && !original._retry) {
+    // Invalid credentials are an expected login-form response. Let the page
+    // display its error instead of reloading the login route and clearing it.
+    if (original?.url === '/auth/login') {
+      return Promise.reject(error)
+    }
+
+    if (error.response?.status === 401 && original && !original._retry) {
       original._retry = true
 
-      const refreshToken = localStorage.getItem('refresh_token')
+      const refreshToken = sessionStorage.getItem('refresh_token')
       if (refreshToken) {
         try {
           const res = await axios.post(
-            `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8001/api/v1'}/auth/refresh`,
+            `${apiBaseURL}/auth/refresh`,
             { refresh_token: refreshToken },
           )
           const { access_token } = res.data
-          localStorage.setItem('access_token', access_token)
+          sessionStorage.setItem('access_token', access_token)
           original.headers.Authorization = `Bearer ${access_token}`
           return api(original)
         } catch {
-          localStorage.removeItem('access_token')
-          localStorage.removeItem('refresh_token')
+          sessionStorage.removeItem('access_token')
+          sessionStorage.removeItem('refresh_token')
           window.location.href = '/auth/login'
         }
       } else {

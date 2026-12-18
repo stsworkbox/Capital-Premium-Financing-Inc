@@ -36,13 +36,13 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
       <label htmlFor={fieldName} className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-gray-400">{hint}</p>}
     </div>
   )
@@ -76,13 +76,13 @@ export default function Step4Employment() {
 
         {/* Employment status */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <BriefcaseIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <BriefcaseIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Employment Status</h3>
-              <p className="text-xs text-gray-400">Tell us about your current employment situation</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Employment Status</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Tell us about your current employment situation</p>
             </div>
           </div>
 
@@ -134,12 +134,17 @@ export default function Step4Employment() {
           transition={{ duration: 0.3 }}
         >
           <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-            <div className="flex items-center justify-between mb-1">
-              <div>
-                <h3 className="font-bold text-gray-900">Employer Details</h3>
-                <p className="text-xs text-gray-400">
-                  {showEmployerFields ? 'Required for your application' : 'Not required for your employment type'}
-                </p>
+            <div className="flex items-center justify-between pb-4 border-b border-gray-50">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+                  <BriefcaseIcon className="h-5 w-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-gray-900 text-base">Employer Details</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {showEmployerFields ? 'Required for your application' : 'Not required for your employment type'}
+                  </p>
+                </div>
               </div>
               {!showEmployerFields && (
                 <span className="text-xs font-medium text-gray-400 bg-gray-100 px-2.5 py-1 rounded-full">

@@ -47,7 +47,7 @@ function SelectField({ label, fieldName, options, error, required = false, ...re
       </label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         aria-invalid={!!error}
         aria-describedby={error ? `${fieldName}-error` : undefined}
         {...rest}
@@ -55,7 +55,7 @@ function SelectField({ label, fieldName, options, error, required = false, ...re
         <option value="">Select…</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {error && <p id={`${fieldName}-error`} className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p id={`${fieldName}-error`} className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
     </div>
   )
 }
@@ -82,10 +82,10 @@ export default function Step2Personal() {
       className="space-y-5"
     >
       {/* Info banner */}
-      <div className="flex items-start gap-3 p-4 bg-brand-50 border border-brand-100 rounded-2xl">
-        <InformationCircleIcon className="h-5 w-5 text-brand-700 flex-shrink-0 mt-0.5" />
-        <p className="text-sm text-brand-700">
-          Your personal information is encrypted and stored securely. We use it only for loan processing purposes.
+      <div className="flex items-start gap-3.5 p-4 rounded-2xl border" style={{ background:'rgba(10,22,40,0.03)', borderColor:'rgba(10,22,40,0.10)' }}>
+        <InformationCircleIcon className="h-5 w-5 flex-shrink-0 mt-0.5" style={{ color:'#1e3a8a' }} />
+        <p className="text-sm" style={{ color:'#1e3a8a' }}>
+          Your personal information is protected with 256-bit SSL encryption and used exclusively for loan processing.
         </p>
       </div>
 
@@ -93,11 +93,14 @@ export default function Step2Personal() {
 
         {/* Section: Basic info */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <UserIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background:'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <UserIcon className="h-5 w-5 text-white" />
             </div>
-            <h3 className="font-bold text-gray-900">Basic Information</h3>
+            <div>
+              <h3 className="font-display font-bold text-gray-900 text-base">Basic Information</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Your legal name and personal details</p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -173,13 +176,13 @@ export default function Step2Personal() {
 
         {/* Section: Identity */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <IdentificationIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background:'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <IdentificationIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Identity Number</h3>
-              <p className="text-xs text-gray-400">SSN or government-issued National ID</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Identity Number</h3>
+              <p className="text-xs text-gray-400 mt-0.5">SSN or government-issued National ID</p>
             </div>
           </div>
 
@@ -193,11 +196,11 @@ export default function Step2Personal() {
             {...register('ssn')}
           />
 
-          <div className="flex items-start gap-2 p-3 bg-green-50 border border-green-100 rounded-xl">
-            <span className="text-green-600 text-sm">🔒</span>
-            <p className="text-xs text-green-700 leading-relaxed">
-              We use bank-level encryption to protect your identity information.
-              Your SSN is used only for identity verification and is never shared with third parties.
+          <div className="flex items-start gap-3 p-3.5 rounded-xl" style={{ background:'rgba(16,185,129,0.06)', border:'1px solid rgba(16,185,129,0.15)' }}>
+            <span className="text-green-600 text-sm flex-shrink-0">🔒</span>
+            <p className="text-xs leading-relaxed" style={{ color:'#065f46' }}>
+              Bank-level encryption protects your identity. Your SSN is used only for verification
+              and is never shared with third parties.
             </p>
           </div>
         </div>

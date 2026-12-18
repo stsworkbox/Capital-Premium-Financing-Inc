@@ -1,5 +1,5 @@
 """
-Capital Premium Financing Inc. — FastAPI Application
+DBDA Enterprises LLC — FastAPI Application
 """
 import logging
 import os
@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import settings
 from app.api.v1.router import api_router
 from app.middleware.logging import RequestLoggingMiddleware
+from app.middleware.banking_safety import BankingSafetyMiddleware, AuthRateLimitMiddleware
 from app.middleware.errors import (
     http_exception_handler,
     validation_exception_handler,
@@ -43,7 +44,9 @@ async def lifespan(app: FastAPI):
     # Import models so metadata is populated
     import app.models.user               # noqa: F401
     import app.models.loan_application   # noqa: F401
-    Base.metadata.create_all(bind=engine)
+    import app.models.customer_engagement # noqa: F401
+    if settings.ENVIRONMENT.lower() in {"development", "test"}:
+        Base.metadata.create_all(bind=engine)
     logger.info("🗄️   Database tables ensured")
 
     # Seed admin account
@@ -52,7 +55,8 @@ async def lifespan(app: FastAPI):
         from app.services.auth_service import AuthService
         db = SessionLocal()
         try:
-            AuthService(db).ensure_admin_exists()
+            if settings.ENABLE_ADMIN_BOOTSTRAP and settings.ENVIRONMENT.lower() in {"development", "test"}:
+                AuthService(db).ensure_admin_exists()
         finally:
             db.close()
     except Exception as exc:
@@ -69,7 +73,7 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description=(
-        "Private lending API for Capital Premium Financing Inc. "
+        "Private lending API for DBDA Enterprises LLC "
         "Provides JWT auth, customer portal, and loan application management."
     ),
     docs_url="/docs"    if settings.DEBUG else None,
@@ -89,6 +93,8 @@ app.add_middleware(
 
 # ─── Request logging ──────────────────────────────────────────────────────────
 app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(AuthRateLimitMiddleware)
+app.add_middleware(BankingSafetyMiddleware)
 
 # ─── Exception handlers ───────────────────────────────────────────────────────
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)            # type: ignore[arg-type]
@@ -101,4 +107,4 @@ app.include_router(api_router)
 # ─── Root ─────────────────────────────────────────────────────────────────────
 @app.get("/", include_in_schema=False)
 def root():
-    return {"message": f"Welcome to {settings.APP_NAME} API", "docs": "/docs"}
+    return {"message": f"Welcome to {settings.APP_NAME} API", "banking_mode": "demonstration", "financial_execution_enabled": False}

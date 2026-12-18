@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, field_validator
 from app.models.user import UserRole
+from app.schemas.onboarding import OnboardingProfileCreate
 
 
 class UserCreate(BaseModel):
@@ -10,6 +11,7 @@ class UserCreate(BaseModel):
     first_name: str
     last_name: str
     phone: str | None = None
+    onboarding: OnboardingProfileCreate | None = None
 
     @field_validator("password")
     @classmethod
@@ -33,6 +35,10 @@ class UserUpdate(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     phone: str | None = None
+
+
+class AdminAccountStatusUpdate(BaseModel):
+    is_active: bool
 
 
 class UserResponse(BaseModel):

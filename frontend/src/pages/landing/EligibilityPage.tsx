@@ -13,10 +13,10 @@ import { formatCurrency } from '@/lib/utils'
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 const schema = z.object({
-  loan_amount:       z.number({ invalid_type_error: 'Enter a valid amount' }).min(1000, 'Minimum $1,000').max(50_000_000, 'Maximum $50M'),
-  monthly_income:    z.number({ invalid_type_error: 'Enter a valid amount' }).min(500, 'Must be at least $500'),
-  monthly_expenses:  z.number({ invalid_type_error: 'Enter a valid amount' }).min(0),
-  existing_debt:     z.number({ invalid_type_error: 'Enter a valid amount' }).min(0),
+  loan_amount:       z.number({ error: 'Enter a valid amount' }).min(1000, 'Minimum $1,000').max(50_000_000, 'Maximum $50M'),
+  monthly_income:    z.number({ error: 'Enter a valid amount' }).min(500, 'Must be at least $500'),
+  monthly_expenses:  z.number({ error: 'Enter a valid amount' }).min(0),
+  existing_debt:     z.number({ error: 'Enter a valid amount' }).min(0),
   credit_score:      z.string().min(1, 'Select credit range'),
   employment_status: z.string().min(1, 'Select employment status'),
   state:             z.string().min(1, 'Select your state'),
@@ -183,7 +183,7 @@ export default function EligibilityPage() {
               Check Your <span className="text-gold-400">Eligibility</span>
             </h1>
             <p className="text-white/70 text-xl max-w-2xl mx-auto leading-relaxed">
-              Answer a few quick questions to see if you pre-qualify for a Capital Premium loan.
+              Answer a few quick questions to see if you pre-qualify for a DBDA Enterprises LLC loan.
               Takes less than 2 minutes.
             </p>
           </motion.div>

@@ -8,8 +8,9 @@ import {
 } from '@heroicons/react/24/outline'
 import { useAdminApplication, usePatchApplication } from '@/hooks/useAdminData'
 import { formatCurrency } from '@/lib/utils'
-import LoadingSpinner from '@/components/ui/LoadingSpinner'
 import Alert from '@/components/ui/Alert'
+
+const uploadsBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1').replace(/\/api\/v1\/?$/, '')
 
 const STATUS_OPTIONS = [
   { value: 'submitted',            label: 'Submitted' },
@@ -23,12 +24,12 @@ const STATUS_OPTIONS = [
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-600',
-  submitted: 'bg-blue-100 text-blue-700',
-  under_review: 'bg-amber-100 text-amber-700',
-  documents_requested: 'bg-orange-100 text-orange-700',
-  approved: 'bg-green-100 text-green-700',
-  funded: 'bg-emerald-100 text-emerald-700',
-  declined: 'bg-red-100 text-red-700',
+  submitted: 'bg-blue-50 text-blue-700 ring-1 ring-blue-100',
+  under_review: 'bg-amber-50 text-amber-700 ring-1 ring-amber-100',
+  documents_requested: 'bg-orange-50 text-orange-700 ring-1 ring-orange-100',
+  approved: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100',
+  funded: 'bg-green-50 text-green-700 ring-1 ring-green-100',
+  declined: 'bg-red-50 text-red-700 ring-1 ring-red-100',
   withdrawn: 'bg-gray-100 text-gray-500',
 }
 
@@ -47,11 +48,11 @@ function Section({ title, icon: Icon, children }: {
 }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-5">
-      <div className="flex items-center gap-2.5 mb-4">
-        <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-          <Icon className="h-5 w-5 text-brand-700" />
+      <div className="flex items-center gap-3 pb-3 mb-3 border-b border-gray-50">
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+          <Icon className="h-5 w-5 text-white" />
         </div>
-        <h3 className="font-bold text-gray-900">{title}</h3>
+        <h3 className="font-display font-bold text-gray-900 text-sm">{title}</h3>
       </div>
       {children}
     </div>
@@ -71,26 +72,53 @@ export default function AdminApplicationDetailsPage() {
   const [patchError, setPatchError] = useState('')
 
   if (isLoading) {
-    return <div className="flex justify-center py-24"><LoadingSpinner size="lg" /></div>
+    return (
+      <div className="space-y-5 max-w-5xl animate-pulse">
+        <div className="h-5 w-40 bg-gray-100 rounded-lg" />
+        <div className="h-8 w-64 bg-gray-200 rounded-lg" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 space-y-5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl border border-gray-100 shadow-premium p-5">
+                <div className="h-9 w-9 rounded-xl bg-gray-100 mb-3" />
+                <div className="space-y-3">
+                  {Array.from({ length: 3 }).map((__, j) => (
+                    <div key={j} className="h-4 bg-gray-50 rounded-lg" />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-5 h-64" />
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (isError || !app) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-2xl p-8 text-center max-w-md">
-        <ExclamationCircleIcon className="h-10 w-10 text-red-400 mx-auto mb-3" />
-        <p className="font-semibold text-red-700">Application not found</p>
-        <button onClick={() => navigate('/admin/applications')} className="mt-4 btn-secondary text-sm">
-          ← Back to Applications
+      <div className="flex flex-col items-center justify-center py-24 gap-4 max-w-md text-center">
+        <div className="w-14 h-14 rounded-2xl bg-red-50 flex items-center justify-center">
+          <ExclamationCircleIcon className="h-7 w-7 text-red-500" />
+        </div>
+        <h3 className="font-display font-bold text-gray-900">Application Not Found</h3>
+        <p className="text-sm text-gray-500">This application could not be loaded. It may have been removed or you may not have access.</p>
+        <button onClick={() => navigate('/admin/applications')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-opacity hover:opacity-90"
+          style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+          <ArrowLeftIcon className="h-4 w-4" />Back to Applications
         </button>
       </div>
     )
   }
 
-  const handlePatch = async () => {
+  const handlePatch = async (statusOverride?: string) => {
     setPatchSuccess(''); setPatchError('')
     try {
       const payload: Record<string, string> = {}
-      if (newStatus) payload.status = newStatus
+      if (statusOverride ?? newStatus) payload.status = statusOverride ?? newStatus
       if (adminNotes.trim()) payload.admin_notes = adminNotes.trim()
       if (declineReason.trim()) payload.decline_reason = declineReason.trim()
       if (Object.keys(payload).length === 0) { setPatchError('Nothing to update.'); return }
@@ -111,7 +139,7 @@ export default function AdminApplicationDetailsPage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <button onClick={() => navigate('/admin/applications')}
-            className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-brand-700 mb-3 transition-colors">
+            className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800 mb-3 transition-colors">
             <ArrowLeftIcon className="h-4 w-4" />Back to Applications
           </button>
           <h2 className="text-2xl font-display font-bold text-gray-900">{app.reference}</h2>
@@ -128,7 +156,7 @@ export default function AdminApplicationDetailsPage() {
         </div>
         {amount && (
           <div className="text-right">
-            <p className="text-3xl font-display font-bold text-brand-700">{formatCurrency(amount)}</p>
+            <p className="text-3xl font-display font-bold" style={{ color: '#0A1628' }}>{formatCurrency(amount)}</p>
             <p className="text-xs text-gray-500">{(app.loan_category ?? '').replace(/_/g, ' ')}</p>
           </div>
         )}
@@ -188,8 +216,9 @@ export default function AdminApplicationDetailsPage() {
                         {m.name && <p className="text-xs text-gray-500">{m.name}</p>}
                       </div>
                       {m.url && (
-                        <a href={`http://localhost:8001${m.url}`} target="_blank" rel="noreferrer"
-                          className="text-xs font-semibold text-brand-600 hover:text-brand-800 transition-colors">
+                        <a href={`${uploadsBaseUrl}${m.url}`} target="_blank" rel="noreferrer"
+                          className="text-xs font-semibold transition-colors hover:opacity-70"
+                          style={{ color: '#0A1628' }}>
                           View →
                         </a>
                       )}
@@ -255,7 +284,7 @@ export default function AdminApplicationDetailsPage() {
               )}
 
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={() => { setNewStatus('approved'); handlePatch() }}
+                <button onClick={() => handlePatch('approved')} disabled={patch.isPending}
                   className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-semibold transition-colors">
                   <CheckCircleIcon className="h-4 w-4" />Approve
                 </button>
@@ -273,8 +302,9 @@ export default function AdminApplicationDetailsPage() {
                 </button>
               </div>
 
-              <button onClick={handlePatch} disabled={patch.isPending}
-                className="w-full py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-50 text-white text-sm font-semibold transition-colors">
+              <button onClick={() => handlePatch()} disabled={patch.isPending}
+                className="w-full py-2.5 rounded-xl disabled:opacity-50 text-white text-sm font-semibold transition-opacity hover:opacity-90"
+                style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
                 {patch.isPending ? 'Saving…' : 'Save Changes'}
               </button>
             </div>

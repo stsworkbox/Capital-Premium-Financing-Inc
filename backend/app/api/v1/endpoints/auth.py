@@ -107,9 +107,9 @@ def resend_verification(
     log = logging.getLogger(__name__)
     repo = UserRepository(db)
     token = create_email_verification_token(current_user.id)
-    repo.update(current_user, email_verification_token=token)
-    verification_url = f"{__import__('app.core.config', fromlist=['settings']).settings.FRONTEND_URL}/auth/verify-email?token={token}"
-    log.info("VERIFICATION LINK for %s: %s", current_user.email, verification_url)
+    from app.security.jwt import token_fingerprint
+    repo.update(current_user, email_verification_token=token_fingerprint(token))
+    log.info("Verification email requested for user %s", current_user.id)
     try:
         send_welcome_email_with_verification(current_user.email, current_user.first_name, token)
     except Exception as exc:
@@ -134,7 +134,8 @@ def verify_email(
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
     # Prevent reuse — token must still match what's stored
-    if user.email_verification_token != token:
+    from app.security.jwt import token_fingerprint
+    if user.email_verification_token != token_fingerprint(token):
         raise HTTPException(status_code=400, detail="Verification link has already been used.")
     if user.email_verified:
         return MessageResponse(message="Email is already verified.")

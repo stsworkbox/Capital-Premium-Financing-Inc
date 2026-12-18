@@ -1,0 +1,55 @@
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: ${BANKING_ENV_FILE:-./backend/.env.production}
+    volumes:
+      - banking_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [private]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ${BANKING_ENV_FILE:-./backend/.env.production}
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - banking_uploads:/app/app/uploads/files
+    expose: ["8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks: [private]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_MAIN_SITE_URL: ${VITE_MAIN_SITE_URL:?set in backend/.env.production}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose: ["8080"]
+    networks: [private, proxy]
+
+volumes:
+  banking_postgres:
+  banking_uploads:
+
+networks:
+  private:
+    internal: true
+  proxy:
+    external: true
+    name: ${NPM_DOCKER_NETWORK:?set to the existing Nginx Proxy Manager Docker network}

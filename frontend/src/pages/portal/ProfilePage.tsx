@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -61,7 +62,7 @@ export default function ProfilePage() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className="space-y-6 max-w-3xl">
       <div>
         <h2 className="text-2xl font-display font-bold text-gray-900">My Profile</h2>
-        <p className="text-gray-500 text-sm mt-1">Manage your personal information and account security.</p>
+        <p className="text-gray-500 text-sm mt-1">Manage your personal information and account security. <Link to="/portal/onboarding" className="font-semibold text-brand-800 underline">View onboarding status</Link>.</p>
       </div>
 
       {/* Avatar */}

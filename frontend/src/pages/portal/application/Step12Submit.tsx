@@ -36,19 +36,20 @@ function TimelineStep({
           transition={{ delay: done || active ? 0.3 : 0 }}
           className={`w-8 h-8 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
             done
-              ? 'bg-brand-700 border-brand-700'
+              ? 'border-[#0A1628]'
               : active
-                ? 'bg-white border-brand-700 ring-4 ring-brand-100'
+                ? 'bg-white border-[#0A1628] ring-4 ring-blue-100'
                 : 'bg-white border-gray-300'
           }`}
+          style={done ? { background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' } : {}}
         >
           {done   && <CheckCircleIcon className="h-4 w-4 text-white" />}
-          {active && <span className="w-2.5 h-2.5 rounded-full bg-brand-700 animate-pulse" />}
+          {active && <span className="w-2.5 h-2.5 rounded-full animate-pulse" style={{ background: '#0A1628' }} />}
         </motion.div>
-        {!last && <div className={`w-0.5 h-8 mt-1 ${done ? 'bg-brand-700' : 'bg-gray-200'}`} />}
+        {!last && <div className={`w-0.5 h-8 mt-1 ${done ? 'bg-[#0A1628]' : 'bg-gray-200'}`} />}
       </div>
       <div className="pt-1 pb-6">
-        <p className={`text-sm font-semibold ${done ? 'text-brand-700' : active ? 'text-gray-900' : 'text-gray-400'}`}>
+        <p className={`text-sm font-semibold ${done ? 'text-[#0A1628]' : active ? 'text-gray-900' : 'text-gray-400'}`}>
           {label}
         </p>
         {active && (
@@ -56,7 +57,7 @@ function TimelineStep({
             <ClockIcon className="h-3.5 w-3.5" />In progress
           </p>
         )}
-        {done && <p className="text-xs text-green-600 font-medium mt-0.5">Completed</p>}
+        {done && <p className="text-xs text-emerald-600 font-medium mt-0.5">Completed</p>}
       </div>
     </div>
   )
@@ -120,7 +121,7 @@ export default function Step12Submit() {
   if (submitting) {
     return (
       <div className="flex flex-col items-center justify-center py-24 gap-4">
-        <svg className="animate-spin h-10 w-10 text-brand-700" viewBox="0 0 24 24" fill="none">
+        <svg className="animate-spin h-10 w-10" viewBox="0 0 24 24" fill="none" style={{ color: '#0A1628' }}>
           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
         </svg>
@@ -159,7 +160,8 @@ export default function Step12Submit() {
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', stiffness: 200, delay: 0.3 }}
-            className="w-20 h-20 rounded-full bg-green-500 flex items-center justify-center mx-auto mb-5 shadow-lg"
+            className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-5 shadow-lg"
+          style={{ background: 'linear-gradient(135deg,#059669,#10b981)' }}
           >
             <CheckCircleIcon className="h-10 w-10 text-white" />
           </motion.div>
@@ -196,7 +198,12 @@ export default function Step12Submit() {
         transition={{ duration: 0.4, delay: 0.4 }}
         className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6"
       >
-        <h3 className="font-display font-bold text-gray-900 mb-6">Application Progress</h3>
+        <div className="flex items-center gap-3 pb-4 border-b border-gray-50 mb-6">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+            <ClockIcon className="h-5 w-5 text-white" />
+          </div>
+          <h3 className="font-display font-bold text-gray-900 text-base">Application Progress</h3>
+        </div>
         <div>
           {timeline.map((step, idx) => (
             <TimelineStep
@@ -223,7 +230,12 @@ export default function Step12Submit() {
         transition={{ duration: 0.4, delay: 0.5 }}
         className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6"
       >
-        <h3 className="font-display font-bold text-gray-900 mb-4">What Happens Next</h3>
+        <div className="flex items-center gap-3 pb-4 border-b border-gray-50 mb-4">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+            <CheckCircleIcon className="h-5 w-5 text-white" />
+          </div>
+          <h3 className="font-display font-bold text-gray-900 text-base">What Happens Next</h3>
+        </div>
         <div className="space-y-3">
           {[
             { n: '1', t: 'Confirmation Email',   d: 'A confirmation email has been sent to your registered address with your reference number.' },
@@ -232,7 +244,7 @@ export default function Step12Submit() {
             { n: '4', t: 'Decision Notification', d: 'You will receive a decision notification via email and in your portal dashboard.' },
           ].map((item) => (
             <div key={item.n} className="flex items-start gap-3">
-              <span className="w-6 h-6 rounded-full bg-brand-100 text-brand-700 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
+              <span className="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
                 {item.n}
               </span>
               <div>
@@ -252,22 +264,26 @@ export default function Step12Submit() {
         className="grid grid-cols-1 sm:grid-cols-3 gap-3"
       >
         <button type="button" onClick={handleDashboard}
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-brand-700 hover:bg-brand-800 text-white font-semibold text-sm shadow-premium transition-colors">
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white font-semibold text-sm shadow-premium transition-opacity hover:opacity-90"
+          style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
           <Squares2X2Icon className="h-4 w-4" />Return to Dashboard
         </button>
         <button type="button" onClick={handleNewApplication}
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 border-gray-200 hover:border-brand-300 hover:bg-brand-50 text-gray-700 font-semibold text-sm transition-all">
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 border-gray-200 hover:border-gray-300 text-gray-700 font-semibold text-sm transition-all">
           <ArrowPathIcon className="h-4 w-4" />New Application
         </button>
         <button type="button" title="Download confirmation (coming soon)"
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 border-gray-200 hover:border-gold-400 hover:bg-gold-50 text-gray-600 font-semibold text-sm transition-all">
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 font-semibold text-sm transition-all"
+          style={{ borderColor: '#C9A84C', color: '#C9A84C' }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(201,168,76,0.06)' }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = '' }}>
           <DocumentArrowDownIcon className="h-4 w-4" />Download PDF
         </button>
       </motion.div>
 
       <p className="text-center text-xs text-gray-400 pb-4">
         Reference: <span className="font-semibold text-gray-600">{reference}</span> ·
-        Capital Premium Financing Inc. · NMLS #123456
+        DBDA Enterprises LLC · Regulatory and licensing disclosures pending verification
       </p>
     </motion.div>
   )

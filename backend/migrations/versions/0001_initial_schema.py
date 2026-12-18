@@ -26,8 +26,10 @@ def upgrade() -> None:
         sa.Column("role",                  sa.String(20),  nullable=False, server_default="customer"),
         sa.Column("email_verified",        sa.Boolean(),   nullable=False, server_default=sa.false()),
         sa.Column("is_active",             sa.Boolean(),   nullable=False, server_default=sa.true()),
+        sa.Column("is_superuser",          sa.Boolean(),   nullable=False, server_default=sa.false()),
         sa.Column("refresh_token",         sa.Text(),      nullable=True),
         sa.Column("password_reset_token",  sa.Text(),      nullable=True),
+        sa.Column("email_verification_token", sa.String(255), nullable=True),
         sa.Column("created_at",            sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at",            sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )

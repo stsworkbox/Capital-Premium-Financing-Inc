@@ -30,6 +30,55 @@ export interface PatchPayload {
   decline_reason?: string
 }
 
+export type OnboardingReviewStatus = 'new_submission' | 'pending_review' | 'information_required' | 'under_review' | 'approved_for_demonstration' | 'rejected'
+
+export interface AdminOnboardingDocument {
+  id: string
+  document_type: string
+  original_name: string
+  content_type: string
+  size_bytes: number
+  status: string
+  created_at: string
+}
+
+export interface AdminOnboardingCustomer {
+  user_id: string
+  email: string
+  first_name: string
+  last_name: string
+  phone: string | null
+  reviewed_by_administrator_id: string | null
+  reviewed_at: string | null
+  internal_review_note: string | null
+  created_at: string
+  updated_at: string
+  profile: {
+    middle_name: string | null
+    date_of_birth: string
+    residence_country: string
+    nationality: string | null
+    address_line1: string
+    city: string
+    state_region: string
+    postal_code: string
+    address_country: string
+    employment_status: string
+    occupation: string
+    employer_name: string | null
+    monthly_income_range: string
+    income_source_category: string
+    preferred_account_type: string
+    display_currency: string
+    email_notifications: boolean
+    onboarding_status: OnboardingReviewStatus
+    sample_document_status: string
+    customer_status_message: string | null
+    documents: AdminOnboardingDocument[]
+    updated_at: string
+  }
+}
+
 export const adminService = {
   async getStats(): Promise<AdminStats> {
     const r = await api.get<AdminStats>('/admin/stats')
@@ -67,6 +116,29 @@ export const adminService = {
 
   async deactivateUser(id: string): Promise<void> {
     await api.delete(`/admin/users/${id}`)
+  },
+
+  async setUserStatus(id: string, is_active: boolean): Promise<AdminUser> {
+    const r = await api.patch<AdminUser>(`/admin/users/${id}/status`, { is_active })
+    return r.data
+  },
+
+  async listOnboardingCustomers(params?: { query?: string; status?: OnboardingReviewStatus; limit?: number }): Promise<AdminOnboardingCustomer[]> {
+    return (await api.get<AdminOnboardingCustomer[]>('/admin/onboarding/customers', { params })).data
+  },
+
+  async reviewOnboardingCustomer(userId: string, data: { onboarding_status: OnboardingReviewStatus; customer_status_message?: string; internal_review_note?: string }): Promise<AdminOnboardingCustomer> {
+    return (await api.patch<AdminOnboardingCustomer>(`/admin/onboarding/customers/${userId}`, data)).data
+  },
+
+  async downloadOnboardingDocument(item: AdminOnboardingDocument): Promise<void> {
+    const response = await api.get(`/admin/onboarding/sample-documents/${item.id}/download`, { responseType: 'blob' })
+    const url = URL.createObjectURL(response.data)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = item.original_name
+    anchor.click()
+    URL.revokeObjectURL(url)
   },
 
   exportCsv(applications: ApplicationSummary[]): void {

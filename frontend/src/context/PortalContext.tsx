@@ -22,8 +22,8 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         setSidebarCollapsed,
         darkMode,
         toggleDarkMode: () => setDarkMode((v) => !v),
-        notificationCount: 5,
-        messageCount: 3,
+        notificationCount: 0,
+        messageCount: 0,
       }}
     >
       {children}

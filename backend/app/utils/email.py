@@ -15,11 +15,9 @@ logger = logging.getLogger(__name__)
 def _send(to_email: str, subject: str, html_body: str, text_body: str) -> None:
     """Low-level send.  Falls back to console logging when SMTP is not configured."""
     if not settings.MAIL_SERVER or not settings.MAIL_USERNAME:
-        logger.info("─── [DEV EMAIL] ────────────────────────────────────")
-        logger.info("To      : %s", to_email)
-        logger.info("Subject : %s", subject)
-        logger.info("Body    :\n%s", text_body)
-        logger.info("────────────────────────────────────────────────────")
+        if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+            raise RuntimeError("Email delivery is not configured.")
+        logger.info("Development email delivery is not configured; message to %s was not sent.", to_email)
         return
 
     msg = MIMEMultipart("alternative")
@@ -60,7 +58,7 @@ _HEADER = (
     "<tr>"
     '<td style="background:linear-gradient(135deg,#060e24 0%,#1e3a8a 50%,#1d4ed8 100%);'
     'padding:36px 40px;text-align:center;">'
-    '<p style="margin:0;font-size:22px;font-weight:700;color:#ffffff;">Capital Premium Financing</p>'
+    '<p style="margin:0;font-size:22px;font-weight:700;color:#ffffff;">DBDA Enterprises LLC</p>'
     '<p style="margin:4px 0 0;font-size:12px;color:#fbbf24;letter-spacing:1px;text-transform:uppercase;">'
     "Financing Inc.</p>"
     "</td></tr>"
@@ -72,7 +70,7 @@ def _footer() -> str:
         "<tr>"
         '<td style="background:#f8fafc;padding:24px 40px;border-top:1px solid #e2e8f0;text-align:center;">'
         '<p style="margin:0;color:#94a3b8;font-size:12px;">'
-        + "© " + str(year) + " Capital Premium Financing Inc. &middot; Licensed Private Lender &middot; NMLS #123456"
+        + "© " + str(year) + " DBDA Enterprises LLC &middot; Balances and transactions are simulated and have no monetary value."
         + "</p></td></tr></table></td></tr></table></body></html>"
     )
 
@@ -81,15 +79,15 @@ def _footer() -> str:
 
 def send_password_reset_email(to_email: str, first_name: str, reset_token: str) -> None:
     reset_url = settings.FRONTEND_URL + "/auth/reset-password?token=" + reset_token
-    subject = "Reset Your Capital Premium Financing Password"
+    subject = "Reset Your DBDA Enterprises LLC Password"
 
     text_body = (
         "Hi " + first_name + ",\n\n"
-        "We received a request to reset the password for your Capital Premium Financing account.\n\n"
+        "We received a request to reset the password for your DBDA Enterprises LLC account.\n\n"
         "Click the link below to set a new password. This link expires in 30 minutes.\n\n"
         + reset_url + "\n\n"
         "If you did not request a password reset, you can safely ignore this email.\n\n"
-        "— The Capital Premium Financing Team\n"
+        "— The DBDA Enterprises LLC Team\n"
     )
 
     body = (
@@ -126,12 +124,12 @@ def send_password_reset_email(to_email: str, first_name: str, reset_token: str) 
 
 def send_welcome_email(to_email: str, first_name: str, verification_url: str | None = None) -> None:
     login_url = settings.FRONTEND_URL + "/auth/login"
-    subject = "Welcome to Capital Premium Financing"
+    subject = "Welcome to DBDA Enterprises LLC"
 
     # ── Plain-text body ───────────────────────────────────────────────────────
     text_body = (
         "Hi " + first_name + ",\n\n"
-        "Welcome to Capital Premium Financing! Your account has been created successfully.\n\n"
+        "Welcome to DBDA Enterprises LLC! Your account has been created successfully.\n\n"
     )
     if verification_url:
         text_body += (
@@ -142,8 +140,8 @@ def send_welcome_email(to_email: str, first_name: str, verification_url: str | N
     text_body += (
         "Sign in and explore our loan products:\n"
         + login_url + "\n\n"
-        "Questions? Reach us at info@capitalpremium.com or +1 (800) 555-0100.\n\n"
-        "— The Capital Premium Financing Team\n"
+        "Support contact information is pending owner confirmation.\n\n"
+        "— The DBDA Enterprises LLC Team\n"
     )
 
     # ── Verification button section (only when URL provided) ──────────────────
@@ -176,7 +174,7 @@ def send_welcome_email(to_email: str, first_name: str, verification_url: str | N
         '<h1 style="margin:0 0 8px;font-size:24px;color:#0f172a;">Welcome, '
         + first_name + "!</h1>"
         '<p style="margin:0 0 24px;color:#64748b;font-size:15px;line-height:1.6;">'
-        "Your Capital Premium Financing account is ready. We're excited to help you "
+        "Your DBDA Enterprises LLC account is ready. We're excited to help you "
         "access fast, flexible private lending tailored to your goals."
         "</p>"
         + verify_section +

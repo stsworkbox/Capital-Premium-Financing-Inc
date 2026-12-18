@@ -10,7 +10,7 @@ const testimonials = [
     company: 'Torres Capital Group',
     rating: 5,
     quote:
-      'Capital Premium funded my $4.2M bridge loan in under 3 days. When the banks said no, they said yes. The whole process was seamless and the team was incredibly professional throughout.',
+      'DBDA Enterprises LLC funded my $4.2M bridge loan in under 3 days. When the banks said no, they said yes. The whole process was seamless and the team was incredibly professional throughout.',
     amount: '$4.2M',
     product: 'Bridge Loan',
     initials: 'MT',
@@ -22,7 +22,7 @@ const testimonials = [
     company: 'Mitchell & Co. Bakeries',
     rating: 5,
     quote:
-      'I needed working capital quickly to fulfill a large catering contract. Capital Premium approved my business loan within 48 hours and the advisor walked me through every step. Absolutely outstanding service.',
+      'I needed working capital quickly to fulfill a large catering contract. DBDA Enterprises LLC approved my business loan within 48 hours and the advisor walked me through every step. Absolutely outstanding service.',
     amount: '$85,000',
     product: 'Business Loan',
     initials: 'SM',
@@ -34,7 +34,7 @@ const testimonials = [
     company: '',
     rating: 5,
     quote:
-      "After two traditional banks denied my mortgage application, Capital Premium looked beyond my credit score and saw my full financial picture. I'm now in my dream home. Can't thank them enough.",
+      "After two traditional banks denied my mortgage application, DBDA Enterprises LLC looked beyond my credit score and saw my full financial picture. I'm now in my dream home. Can't thank them enough.",
     amount: '$620,000',
     product: 'Mortgage Loan',
     initials: 'DP',
@@ -46,7 +46,7 @@ const testimonials = [
     company: 'Okafor Logistics LLC',
     rating: 5,
     quote:
-      'Financing a 12-truck fleet seemed impossible until we found Capital Premium. Competitive rates, flexible terms, and a team that genuinely understood the logistics industry. Five stars.',
+      'Financing a 12-truck fleet seemed impossible until we found DBDA Enterprises LLC. Competitive rates, flexible terms, and a team that genuinely understood the logistics industry. Five stars.',
     amount: '$1.1M',
     product: 'Auto Financing',
     initials: 'JO',
@@ -84,7 +84,7 @@ export default function TestimonialsSection() {
             Real People, Real Results
           </h2>
           <p className="text-gray-500 text-lg">
-            Over 10,000 clients trust Capital Premium Financing for their most important
+            Over 10,000 clients trust DBDA Enterprises LLC for their most important
             financial milestones.
           </p>
         </div>

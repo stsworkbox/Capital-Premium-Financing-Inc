@@ -5,11 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.database.base import get_db
 from app.core.deps import require_admin
+from app.models.demo_banking import AdminAuditLog
 from app.models.user import User, UserRole
 from app.models.loan_application import ApplicationStatus
 from app.repositories.user_repository import UserRepository
 from app.repositories.loan_application_repository import LoanApplicationRepository
-from app.schemas.user import UserResponse
+from app.schemas.user import AdminAccountStatusUpdate, UserResponse
 from app.schemas.loan_application import (
     ApplicationSummary, ApplicationDetail, PatchApplicationRequest,
 )
@@ -23,7 +24,7 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 @router.get("/users", response_model=list[UserResponse])
 def list_users(
     skip: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     role: UserRole | None = None,
     is_active: bool | None = None,
     _: User = Depends(require_admin),
@@ -50,15 +51,50 @@ def get_user(
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def deactivate_user(
     user_id: str,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    _set_customer_or_advisor_status(db, admin, user_id, False)
+
+
+@router.patch("/users/{user_id}/status", response_model=UserResponse)
+def update_user_status(
+    user_id: str,
+    data: AdminAccountStatusUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _set_customer_or_advisor_status(db, admin, user_id, data.is_active)
+
+
+def _set_customer_or_advisor_status(db: Session, admin: User, user_id: str, is_active: bool) -> User:
     from fastapi import HTTPException
     repo = UserRepository(db)
     user = repo.get_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
-    repo.deactivate(user)
+    if user.id == admin.id:
+        raise HTTPException(status_code=409, detail="Administrators cannot change their own account status.")
+    if user.role == UserRole.admin:
+        raise HTTPException(status_code=403, detail="Administrator account status requires the separate owner-approved provisioning process.")
+    if user.is_active == is_active:
+        return user
+    user.is_active = is_active
+    if not is_active:
+        # Revoking the refresh-token fingerprint makes a deactivated account's
+        # current session unusable on its next refresh, in addition to the
+        # active-user dependency denying every protected request.
+        user.refresh_token = None
+    db.add(AdminAuditLog(
+        administrator_id=admin.id,
+        action="user_account_status_changed",
+        target_type="user",
+        target_id=user.id,
+        context={"is_active": is_active},
+    ))
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 # ── Applications ──────────────────────────────────────────────────────────────
@@ -66,7 +102,7 @@ def deactivate_user(
 @router.get("/applications", response_model=list[ApplicationSummary])
 def list_all_applications(
     skip: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     status_filter: ApplicationStatus | None = Query(None, alias="status"),
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),

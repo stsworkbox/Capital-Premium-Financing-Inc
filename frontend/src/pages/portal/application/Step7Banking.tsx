@@ -48,7 +48,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
       </label>
       <select
         id={fieldName}
-        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-400 focus:ring-red-500' : ''}`}
+        className={`input-field appearance-none cursor-pointer ${error ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
         {...rest}
       >
         <option value="">Select…</option>
@@ -56,7 +56,7 @@ function SelectField({ label, fieldName, options, error, hint, ...rest }: Select
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
-      {error && <p className="mt-1.5 text-sm text-red-600" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1" role="alert">{error}</p>}
       {hint && !error && <p className="mt-1.5 text-xs text-gray-400">{hint}</p>}
     </div>
   )
@@ -87,23 +87,26 @@ export default function Step7Banking() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
 
         {/* Security notice */}
-        <div className="flex items-start gap-3 p-4 bg-green-50 border border-green-100 rounded-2xl">
-          <ShieldCheckIcon className="h-5 w-5 text-green-600 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-green-700">
-            Your banking details are protected with 256-bit SSL encryption and are used
-            only for loan disbursement and repayment purposes.
-          </p>
+        <div className="flex items-start gap-3 p-4 bg-emerald-50 border border-emerald-100 rounded-2xl">
+          <ShieldCheckIcon className="h-5 w-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-emerald-800">Bank-Level Security</p>
+            <p className="text-xs text-emerald-700 mt-0.5">
+              Your banking details are protected with 256-bit SSL encryption and are used
+              only for loan disbursement and repayment purposes.
+            </p>
+          </div>
         </div>
 
         {/* Bank account details */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <BuildingLibraryIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <BuildingLibraryIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Bank Account Details</h3>
-              <p className="text-xs text-gray-400">Used for loan funding and repayments</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Bank Account Details</h3>
+              <p className="text-xs text-gray-400 mt-0.5">Used for loan funding and repayments</p>
             </div>
           </div>
 
@@ -133,11 +136,11 @@ export default function Step7Banking() {
                 autoComplete="off"
                 placeholder="••••••••••"
                 maxLength={17}
-                className={`input-field ${errors.account_number ? 'border-red-400 focus:ring-red-500' : ''}`}
+                className={`input-field ${errors.account_number ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
                 {...register('account_number')}
               />
               {errors.account_number && (
-                <p className="mt-1.5 text-sm text-red-600" role="alert">
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
                   {errors.account_number.message}
                 </p>
               )}
@@ -152,11 +155,11 @@ export default function Step7Banking() {
                 autoComplete="off"
                 placeholder="9-digit routing number"
                 maxLength={9}
-                className={`input-field ${errors.routing_number ? 'border-red-400 focus:ring-red-500' : ''}`}
+                className={`input-field ${errors.routing_number ? 'border-red-300 focus:ring-red-500 bg-red-50/20' : ''}`}
                 {...register('routing_number')}
               />
               {errors.routing_number && (
-                <p className="mt-1.5 text-sm text-red-600" role="alert">
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
                   {errors.routing_number.message}
                 </p>
               )}
@@ -189,13 +192,13 @@ export default function Step7Banking() {
 
         {/* Payment preferences */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-premium p-6 space-y-5">
-          <div className="flex items-center gap-2.5 mb-1">
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center">
-              <CreditCardIcon className="h-5 w-5 text-brand-700" />
+          <div className="flex items-center gap-3 pb-4 border-b border-gray-50">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg,#0A1628,#1e3a8a)' }}>
+              <CreditCardIcon className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900">Payment Preferences</h3>
-              <p className="text-xs text-gray-400">How you'd like to send and receive payments</p>
+              <h3 className="font-display font-bold text-gray-900 text-base">Payment Preferences</h3>
+              <p className="text-xs text-gray-400 mt-0.5">How you'd like to send and receive payments</p>
             </div>
           </div>
 
