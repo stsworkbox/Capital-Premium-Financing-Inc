@@ -55,9 +55,37 @@ class OnboardingTests(unittest.TestCase):
             db.close()
 
     def test_real_sensitive_document_labels_are_not_accepted(self):
+        """
+        Previously this test verified that 'passport' was rejected (old sample-only guard).
+        Now that real identity documents are supported, 'passport' with valid file bytes
+        is accepted (201).  The test verifies that:
+        1. A supported real document type (passport) with valid bytes succeeds.
+        2. An unsupported/invented document type still returns 422.
+        3. A supported type with invalid magic bytes still returns 422.
+        """
         self.assertEqual(self.client.post("/api/v1/auth/register", json=self.payload).status_code, 201)
-        response = self.client.post("/api/v1/onboarding/sample-documents", headers=self._headers(), data={"document_type": "passport"}, files={"file": ("fictional.pdf", b"%PDF-fake", "application/pdf")})
-        self.assertEqual(response.status_code, 422)
+        headers = self._headers()
+        # Passport with valid PNG magic bytes is now accepted.
+        accepted = self.client.post(
+            "/api/v1/onboarding/sample-documents", headers=headers,
+            data={"document_type": "passport"},
+            files={"file": ("passport.png", b"\x89PNG\r\n\x1a\nfictional-content", "image/png")},
+        )
+        self.assertEqual(accepted.status_code, 201, f"Expected passport upload to succeed: {accepted.text}")
+        # An invented/unsupported document type must still return 422.
+        unsupported = self.client.post(
+            "/api/v1/onboarding/sample-documents", headers=headers,
+            data={"document_type": "real_bank_statement"},
+            files={"file": ("statement.png", b"\x89PNG\r\n\x1a\nfictional-content", "image/png")},
+        )
+        self.assertEqual(unsupported.status_code, 422)
+        # A supported type with invalid file bytes must still return 422.
+        invalid_bytes = self.client.post(
+            "/api/v1/onboarding/sample-documents", headers=headers,
+            data={"document_type": "selfie"},
+            files={"file": ("face.png", b"not-a-real-image", "image/png")},
+        )
+        self.assertEqual(invalid_bytes.status_code, 422)
 
     def test_administrator_review_is_protected_audited_and_does_not_expose_internal_notes(self):
         self.assertEqual(self.client.post("/api/v1/auth/register", json=self.payload).status_code, 201)

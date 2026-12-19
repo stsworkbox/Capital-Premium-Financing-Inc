@@ -19,6 +19,19 @@ _ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
 _MAX_SAMPLE_BYTES = 2 * 1024 * 1024
 _SAMPLE_DOCUMENT_TYPES = {"sample_identity", "sample_address"}
 
+# Real identity documents accepted by the extended upload workflow.
+# 10 MB limit to accommodate high-resolution scans.
+_IDENTITY_DOCUMENT_TYPES = {
+    "passport",
+    "drivers_licence_front",
+    "drivers_licence_back",
+    "government_id",
+    "proof_of_address",
+    "selfie",
+}
+_MAX_IDENTITY_BYTES = 10 * 1024 * 1024
+_ALL_DOCUMENT_TYPES = _SAMPLE_DOCUMENT_TYPES | _IDENTITY_DOCUMENT_TYPES
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -51,6 +64,12 @@ class OnboardingService:
             onboarding_status="new_submission",
             terms_accepted_at=_now(),
             privacy_accepted_at=_now(),
+            billing_address_line1=data.billing_address_line1,
+            billing_address_line2=data.billing_address_line2,
+            billing_city=data.billing_city,
+            billing_state_region=data.billing_state_region,
+            billing_postal_code=data.billing_postal_code,
+            billing_country=data.billing_country,
         )
         self.db.add(profile)
         self._audit(user.id, "onboarding_profile_created", {"status": profile.onboarding_status})
@@ -71,17 +90,20 @@ class OnboardingService:
         return self._response(profile)
 
     def upload_sample_document(self, user: User, document_type: str, file: UploadFile) -> dict:
-        if document_type not in _SAMPLE_DOCUMENT_TYPES:
-            raise HTTPException(status_code=422, detail="Choose a supported sample-document type.")
+        if document_type not in _ALL_DOCUMENT_TYPES:
+            raise HTTPException(status_code=422, detail="Choose a supported document type.")
         profile = self._profile(user)
         content_type = file.content_type or ""
-        filename = os.path.basename(file.filename or "sample-document")
+        filename = os.path.basename(file.filename or "document")
         extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
         if content_type not in _ALLOWED_TYPES or extension not in _ALLOWED_EXTENSIONS:
-            raise HTTPException(status_code=422, detail="Upload a sample PDF, JPG, or PNG file only.")
-        content = file.file.read(_MAX_SAMPLE_BYTES + 1)
-        if not content or len(content) > _MAX_SAMPLE_BYTES:
-            raise HTTPException(status_code=413, detail="Sample documents must be 2 MB or smaller.")
+            raise HTTPException(status_code=422, detail="Upload a PDF, JPG, or PNG file only.")
+        # Identity documents may be up to 10 MB; legacy sample documents remain 2 MB.
+        max_bytes = _MAX_IDENTITY_BYTES if document_type in _IDENTITY_DOCUMENT_TYPES else _MAX_SAMPLE_BYTES
+        content = file.file.read(max_bytes + 1)
+        if not content or len(content) > max_bytes:
+            limit_mb = max_bytes // (1024 * 1024)
+            raise HTTPException(status_code=413, detail=f"Documents must be {limit_mb} MB or smaller.")
         if not content.startswith(_ALLOWED_TYPES[content_type]):
             raise HTTPException(status_code=422, detail="The file contents do not match its declared type.")
 
@@ -93,7 +115,7 @@ class OnboardingService:
             with open(path, "xb") as handle:
                 handle.write(content)
         except OSError as exc:
-            raise HTTPException(status_code=503, detail="Sample document storage is temporarily unavailable.") from exc
+            raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.") from exc
 
         document = OnboardingSampleDocument(
             user_id=user.id, profile_id=profile.id, document_type=document_type,
@@ -102,9 +124,8 @@ class OnboardingService:
         )
         self.db.add(document)
         profile.sample_document_status = "sample_received"
-        # Receipt of a fictional sample document is not an approval decision.
         profile.onboarding_status = "pending_review"
-        self._audit(user.id, "onboarding_sample_document_uploaded", {"document_type": document_type, "size_bytes": len(content)})
+        self._audit(user.id, "onboarding_document_uploaded", {"document_type": document_type, "size_bytes": len(content)})
         self.db.commit()
         self.db.refresh(document)
         return self._document_response(document)
@@ -131,6 +152,12 @@ class OnboardingService:
             "email_notifications": profile.email_notifications, "onboarding_status": profile.onboarding_status,
             "sample_document_status": profile.sample_document_status,
             "customer_status_message": profile.customer_status_message,
+            "billing_address_line1": profile.billing_address_line1,
+            "billing_address_line2": profile.billing_address_line2,
+            "billing_city": profile.billing_city,
+            "billing_state_region": profile.billing_state_region,
+            "billing_postal_code": profile.billing_postal_code,
+            "billing_country": profile.billing_country,
             "documents": [self._document_response(item) for item in self._documents(profile.id)],
             "updated_at": profile.updated_at,
         }

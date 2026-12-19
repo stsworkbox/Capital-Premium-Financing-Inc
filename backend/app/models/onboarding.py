@@ -52,6 +52,13 @@ class CustomerOnboardingProfile(Base):
     privacy_accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+    # Billing address — nullable; NULL means not yet provided.
+    billing_address_line1: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    billing_address_line2: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    billing_city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    billing_state_region: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    billing_postal_code: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    billing_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class OnboardingSampleDocument(Base):

@@ -3,6 +3,20 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+# All document types accepted by the upload endpoint.
+# 'sample_identity' and 'sample_address' are kept for backward compatibility.
+DOCUMENT_TYPES = {
+    "passport",
+    "drivers_licence_front",
+    "drivers_licence_back",
+    "government_id",
+    "proof_of_address",
+    "selfie",
+    # legacy
+    "sample_identity",
+    "sample_address",
+}
+
 
 class OnboardingProfileCreate(BaseModel):
     middle_name: str | None = Field(default=None, max_length=100)
@@ -22,6 +36,13 @@ class OnboardingProfileCreate(BaseModel):
     preferred_account_type: Literal["everyday", "savings", "both"] = "everyday"
     display_currency: Literal["USD", "CAD", "EUR", "GBP"] = "USD"
     email_notifications: bool = True
+    # Billing address — optional at registration; can be provided later.
+    billing_address_line1: str | None = Field(default=None, max_length=200)
+    billing_address_line2: str | None = Field(default=None, max_length=200)
+    billing_city: str | None = Field(default=None, max_length=100)
+    billing_state_region: str | None = Field(default=None, max_length=100)
+    billing_postal_code: str | None = Field(default=None, max_length=24)
+    billing_country: str | None = Field(default=None, max_length=100)
     accepted_terms: bool
     accepted_privacy: bool
 
@@ -56,6 +77,12 @@ class OnboardingProfileUpdate(BaseModel):
     preferred_account_type: Literal["everyday", "savings", "both"] | None = None
     display_currency: Literal["USD", "CAD", "EUR", "GBP"] | None = None
     email_notifications: bool | None = None
+    billing_address_line1: str | None = Field(default=None, max_length=200)
+    billing_address_line2: str | None = Field(default=None, max_length=200)
+    billing_city: str | None = Field(default=None, max_length=100)
+    billing_state_region: str | None = Field(default=None, max_length=100)
+    billing_postal_code: str | None = Field(default=None, max_length=24)
+    billing_country: str | None = Field(default=None, max_length=100)
 
 
 class OnboardingDocumentResponse(BaseModel):
@@ -91,6 +118,12 @@ class OnboardingProfileResponse(BaseModel):
     onboarding_status: str
     sample_document_status: str
     customer_status_message: str | None
+    billing_address_line1: str | None
+    billing_address_line2: str | None
+    billing_city: str | None
+    billing_state_region: str | None
+    billing_postal_code: str | None
+    billing_country: str | None
     documents: list[OnboardingDocumentResponse]
     updated_at: datetime
 

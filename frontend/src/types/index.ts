@@ -54,6 +54,13 @@ export interface OnboardingProfileInput {
   preferred_account_type: 'everyday' | 'savings' | 'both'
   display_currency: 'USD' | 'CAD' | 'EUR' | 'GBP'
   email_notifications: boolean
+  // Billing address (optional — may differ from residential address)
+  billing_address_line1?: string
+  billing_address_line2?: string
+  billing_city?: string
+  billing_state_region?: string
+  billing_postal_code?: string
+  billing_country?: string
   accepted_terms: boolean
   accepted_privacy: boolean
 }
