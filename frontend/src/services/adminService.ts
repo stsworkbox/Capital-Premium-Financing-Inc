@@ -76,6 +76,12 @@ export interface AdminOnboardingCustomer {
     customer_status_message: string | null
     documents: AdminOnboardingDocument[]
     updated_at: string
+    billing_address_line1: string | null
+    billing_address_line2: string | null
+    billing_city: string | null
+    billing_state_region: string | null
+    billing_postal_code: string | null
+    billing_country: string | null
   }
 }
 

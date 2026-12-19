@@ -49,12 +49,6 @@ type DocSlot = {
 
 type SelfieMode = 'upload' | 'camera'
 
-function makeSlots(): DocSlot[] {
-  return [
-    { key: '', label: '', hint: '', required: false, accept: '', maxMB: 0, file: null, error: '' }, // placeholder, overridden per ID type
-  ]
-}
-
 // Identity document types
 const ID_SLOT_SETS: Record<string, DocSlot[]> = {
   passport: [
