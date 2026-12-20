@@ -7,10 +7,21 @@ type Draft = { internalNote: string; customerMessage: string }
 
 const money = (value: string) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value))
 
+/** Format DBDA-DEMO-XXXXXXXXXXXX as XXXX · XXXX · XXXX for display. Raw value preserved for API calls. */
+const fmtAcct = (id: string) => {
+  const hex = id.startsWith('DBDA-DEMO-') ? id.slice('DBDA-DEMO-'.length) : id
+  return hex.match(/.{1,4}/g)?.join(' · ') ?? hex
+}
+
 const errorDetail = (error: unknown, fallback: string) => {
   if (typeof error !== 'object' || error === null || !('response' in error)) return fallback
   const response = (error as { response?: { data?: { detail?: unknown } } }).response
-  return typeof response?.data?.detail === 'string' ? response.data.detail : fallback
+  if (typeof response?.data?.detail === 'string') return response.data.detail
+  if (Array.isArray(response?.data?.detail)) {
+    return (response!.data!.detail as { msg?: string; message?: string }[])
+      .map(d => d.msg || d.message || JSON.stringify(d)).join(' ')
+  }
+  return fallback
 }
 
 export default function AdminDemoBankingPage() {
@@ -151,8 +162,8 @@ export default function AdminDemoBankingPage() {
       <section className="rounded-2xl border border-gray-200 bg-white p-6">
         <h2 className="font-display text-xl font-bold text-brand-950">Issue account credit</h2>
         <form onSubmit={submitCredit} className="mt-4 grid gap-3 md:grid-cols-3">
-          <select required value={credit.accountId} onChange={(event) => setCredit({ ...credit, accountId: event.target.value })} className="rounded-xl border border-gray-300 px-3 py-2.5 text-sm"><option value="">Select customer account</option>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.customer_name} · {account.customer_email} · {account.account_type} · {account.account_identifier}</option>)}</select>
-          <input required inputMode="decimal" value={credit.amount} onChange={(event) => setCredit({ ...credit, amount: event.target.value })} placeholder="Credit amount" className="rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
+          <select required value={credit.accountId} onChange={(event) => setCredit({ ...credit, accountId: event.target.value })} className="rounded-xl border border-gray-300 px-3 py-2.5 text-sm"><option value="">Select customer account</option>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.customer_name} · {account.customer_email} · {account.account_type} · {fmtAcct(account.account_identifier)}</option>)}</select>
+          <input required type="number" min="0.01" step="0.01" inputMode="decimal" value={credit.amount} onChange={(event) => setCredit({ ...credit, amount: event.target.value })} placeholder="Credit amount (e.g. 100.00)" className="rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
           <input required value={credit.description} onChange={(event) => setCredit({ ...credit, description: event.target.value })} placeholder="Administrative reason" className="rounded-xl border border-gray-300 px-3 py-2.5 text-sm" />
           <div className="md:col-span-3"><button disabled={busy} className="rounded-xl bg-brand-950 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Record credit</button></div>
         </form>
@@ -170,7 +181,7 @@ export default function AdminDemoBankingPage() {
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
         <div className="border-b border-gray-100 p-5"><h2 className="font-display text-xl font-bold text-brand-950">Customer accounts</h2></div>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-4">Customer</th><th className="p-4">Type</th><th className="p-4">Identifier</th><th className="p-4">Available</th><th className="p-4">Reserved</th></tr></thead><tbody>{accounts.map((account) => <tr key={account.account_id} className="border-t border-gray-100"><td className="p-4"><p className="font-medium">{account.customer_name}</p><p className="text-xs text-gray-500">{account.customer_email}</p></td><td className="p-4 capitalize">{account.account_type}</td><td className="p-4 font-mono text-xs">{account.account_identifier}</td><td className="p-4">{money(account.available_balance)}</td><td className="p-4">{money(account.reserved_balance)}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="p-4">Customer</th><th className="p-4">Type</th><th className="p-4">Account Number</th><th className="p-4">Available</th><th className="p-4">Reserved</th></tr></thead><tbody>{accounts.map((account) => <tr key={account.account_id} className="border-t border-gray-100"><td className="p-4"><p className="font-medium">{account.customer_name}</p><p className="text-xs text-gray-500">{account.customer_email}</p></td><td className="p-4 capitalize">{account.account_type}</td><td className="p-4 font-mono text-xs">{fmtAcct(account.account_identifier)}</td><td className="p-4">{money(account.available_balance)}</td><td className="p-4">{money(account.reserved_balance)}</td></tr>)}</tbody></table></div>
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">

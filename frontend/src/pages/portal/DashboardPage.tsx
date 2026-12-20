@@ -271,6 +271,19 @@ function OnboardingStatusBanner({
   )
 }
 
+// ── Account number formatting ─────────────────────────────────────────────────
+
+/** Format DBDA-DEMO-XXXXXXXXXXXX as a customer-readable account number.
+ *  Strips the system prefix and groups the hex digits for readability.
+ *  The raw identifier is preserved for API calls and clipboard copy. */
+function formatAccountNumber(identifier: string): string {
+  const hex = identifier.startsWith('DBDA-DEMO-')
+    ? identifier.slice('DBDA-DEMO-'.length)
+    : identifier
+  // Group into blocks of 4: XXXX XXXX XXXX
+  return hex.match(/.{1,4}/g)?.join(' · ') ?? hex
+}
+
 // ── Professional Account Cards ────────────────────────────────────────────────
 
 function CopyButton({ value }: { value: string }) {
@@ -394,7 +407,7 @@ function AccountCard({
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Account Number</dt>
             <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900 flex-wrap gap-1">
-              {acct.account_identifier}
+              {formatAccountNumber(acct.account_identifier)}
               <CopyButton value={acct.account_identifier} />
             </dd>
           </div>
@@ -1186,7 +1199,7 @@ export default function DashboardPage() {
         <Card icon={BanknotesIcon} label="Available balance" value={money(overview.available_balance)} dark />
         <Card icon={LockClosedIcon} label="Reserved balance" value={money(overview.reserved_balance)} />
         <Card icon={ChartBarSquareIcon} label="Total credits" value={money(overview.total_simulated_credits)} />
-        <Card icon={IdentificationIcon} label="Account number" value={overview.account_identifier} mono />
+        <Card icon={IdentificationIcon} label="Account number" value={formatAccountNumber(overview.account_identifier)} mono />
       </section>
 
       {/* Professional checking & savings account cards with details and comparison */}
