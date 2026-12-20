@@ -76,4 +76,5 @@ htmlcov/
 
 # ─── Misc test artefacts ─────────────────────────────────────────────────────
 backend/*.txt
+!backend/requirements.txt
 backend/auth_result.txt
