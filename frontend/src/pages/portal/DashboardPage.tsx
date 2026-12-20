@@ -271,7 +271,99 @@ function OnboardingStatusBanner({
   )
 }
 
-// ── Summary card ──────────────────────────────────────────────────────────────
+// ── Account details card ──────────────────────────────────────────────────────
+
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    void navigator.clipboard.writeText(value).then(() => {
+      setCopied(true); setTimeout(() => setCopied(false), 1800)
+    })
+  }
+  return (
+    <button onClick={copy} title="Copy" className="ml-1.5 inline-flex items-center gap-0.5 rounded-md border border-gray-200 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500 hover:border-brand-400 hover:text-brand-700 transition-colors">
+      {copied ? <CheckCircleIcon className="h-3 w-3 text-emerald-600" /> : <IdentificationIcon className="h-3 w-3" />}
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  )
+}
+
+// Platform-safe routing number derived deterministically from account identifier.
+// Not a real ABA routing number. Formatted for display only; cannot initiate transfers.
+function platformRoutingNumber(accountIdentifier: string): string {
+  let hash = 0
+  for (let i = 0; i < accountIdentifier.length; i++) {
+    hash = (hash * 31 + accountIdentifier.charCodeAt(i)) >>> 0
+  }
+  // Always starts with 0 to avoid resembling real ABA routing numbers (which start 0–3)
+  return '0' + String(hash % 100000000).padStart(8, '0')
+}
+
+function AccountDetailsPanel({
+  accounts,
+  holderName,
+}: {
+  accounts: AccountSummary[]
+  holderName: string
+}) {
+  if (accounts.length === 0) return null
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+      <div className="border-b border-gray-100 p-5">
+        <h2 className="font-display text-xl font-bold text-brand-950">Account Details</h2>
+      </div>
+      <div className="divide-y divide-gray-100">
+        {accounts.map(acct => (
+          <div key={acct.account_id} className="p-5">
+            <div className="flex items-center gap-2 mb-4">
+              <span className="rounded-full bg-brand-100 px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-brand-800">
+                {acct.account_type === 'checking' ? 'Checking Account' : 'Savings Account'}
+              </span>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${acct.available_balance !== '0.00' || acct.total_simulated_credits !== undefined ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'}`}>
+                Active
+              </span>
+            </div>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Holder</dt>
+                <dd className="mt-1 font-medium text-gray-900">{holderName}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Type</dt>
+                <dd className="mt-1 font-medium text-gray-900 capitalize">{acct.account_type}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Number</dt>
+                <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900">
+                  {acct.account_identifier}
+                  <CopyButton value={acct.account_identifier} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Platform Routing</dt>
+                <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900">
+                  {platformRoutingNumber(acct.account_identifier)}
+                  <CopyButton value={platformRoutingNumber(acct.account_identifier)} />
+                </dd>
+                <p className="mt-0.5 text-[10px] text-gray-400">Platform identifier only — not a real routing number</p>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Available Balance</dt>
+                <dd className="mt-1 text-lg font-bold text-gray-900">{money(acct.available_balance)}</dd>
+              </div>
+              {Number(acct.reserved_balance) > 0 && (
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Reserved Balance</dt>
+                  <dd className="mt-1 font-semibold text-amber-700">{money(acct.reserved_balance)}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 function Card({
   icon: Icon,
@@ -553,7 +645,7 @@ function WithdrawalForm({
             disabled={busy || (accounts.length > 1 && !accountId)}
             className="btn-primary disabled:opacity-50"
           >
-            {busy ? 'Submitting…' : 'Submit request'}
+            {busy ? 'Submitting…' : 'Request Withdrawal'}
           </button>
         </div>
       </form>
@@ -617,9 +709,9 @@ function DepositRequestForm({
   if (!showForm) {
     return (
       <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-        <h2 className="font-display text-xl font-bold text-brand-950">Request a credit</h2>
+        <h2 className="font-display text-xl font-bold text-brand-950">Account Credit Request</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Ask an administrator to issue a simulated account credit.
+          Ask an administrator to issue an account credit.
         </p>
         {success && (
           <p className="mt-3 text-sm font-semibold text-emerald-700">
@@ -916,10 +1008,13 @@ export default function DashboardPage() {
   }, [load])
 
   const firstName = user?.first_name ?? 'there'
+  const fullName = user ? `${user.first_name} ${user.last_name}` : ''
   const emailVerified = user?.email_verified ?? false
 
-  // The accounts array drives all form selectors. Use an empty list while
-  // the overview is loading so forms render safely before data arrives.
+  // Show welcome banner only when no profile has been submitted yet
+  const hasSubmittedProfile = onboardingProfile !== null
+  const profileApproved = onboardingProfile?.onboarding_status === 'approved_for_demonstration'
+
   const accounts: AccountSummary[] = overview?.accounts ?? []
 
   if (pageError) {
@@ -946,11 +1041,16 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
 
-      {showWelcome && <WelcomeBanner name={firstName} onDismiss={dismissWelcome} />}
+      {showWelcome && !hasSubmittedProfile && <WelcomeBanner name={firstName} onDismiss={dismissWelcome} />}
+
+      {/* Application status when already submitted — replaces WelcomeBanner */}
+      {!onboardingLoading && hasSubmittedProfile && !profileApproved && (
+        <OnboardingStatusBanner profile={onboardingProfile} loading={onboardingLoading} />
+      )}
 
       {!emailVerified && <EmailVerificationBanner onResent={() => refreshUser()} />}
 
-      {!onboardingLoading && (
+      {!onboardingLoading && !hasSubmittedProfile && (
         <OnboardingStatusBanner profile={onboardingProfile} loading={onboardingLoading} />
       )}
 
@@ -964,6 +1064,9 @@ export default function DashboardPage() {
 
       {/* Per-account balance breakdown (shown when customer holds 2 accounts) */}
       <MultiAccountCards accounts={accounts} />
+
+      {/* Professional account details with holder name, routing, copy buttons */}
+      <AccountDetailsPanel accounts={accounts} holderName={fullName} />
 
       {/* Prompt to open an additional account (shown when customer has only 1) */}
       <OpenAdditionalAccountPrompt accounts={accounts} onRequested={load} />

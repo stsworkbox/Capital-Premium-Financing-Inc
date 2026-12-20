@@ -151,50 +151,101 @@ function SelfieCapture({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [stream, setStream] = useState<MediaStream | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const [camErr, setCamErr] = useState('')
-  const [camReady, setCamReady] = useState(false)
+  const [camReady, setCamReady] = useState(false)  // true only after video has dimensions
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach(t => t.stop())
+    streamRef.current = null
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+    setCamReady(false)
+  }, [])
 
   const startCamera = useCallback(async () => {
     setCamErr('')
+    setCamReady(false)
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
-      setStream(s)
-      if (videoRef.current) { videoRef.current.srcObject = s; videoRef.current.play() }
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      })
+      streamRef.current = s
+      const video = videoRef.current
+      if (!video) { s.getTracks().forEach(t => t.stop()); return }
+
+      video.srcObject = s
+
+      // Mobile Safari requires a user-gesture to start and playsInline=true (set in JSX)
+      // Wait for loadedmetadata so we have real dimensions before we allow capture
+      await new Promise<void>((resolve, reject) => {
+        video.onloadedmetadata = () => resolve()
+        video.onerror = () => reject(new Error('video error'))
+        // Fallback: resolve after 4 seconds if metadata never fires
+        setTimeout(resolve, 4000)
+      })
+
+      try { await video.play() } catch { /* autoplay policy — user will tap Take Photo */ }
       setCamReady(true)
     } catch (err) {
-      const e = err as { name?: string }
-      setCamErr(e.name === 'NotAllowedError'
-        ? 'Camera access was denied. Please allow camera access or upload a photo instead.'
-        : 'Could not access the camera. Please upload a photo instead.')
+      const e = err as { name?: string; message?: string }
+      if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+        setCamErr('Camera access was denied. Please allow camera access in your browser settings, or upload a photo instead.')
+      } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
+        setCamErr('No camera was found on this device. Please upload a photo instead.')
+      } else if (e.name === 'NotReadableError' || e.name === 'TrackStartError') {
+        setCamErr('The camera is in use by another application. Please close it and try again.')
+      } else {
+        setCamErr('Could not access the camera. Please upload a photo instead.')
+      }
     }
   }, [])
 
-  const stopCamera = useCallback(() => {
-    stream?.getTracks().forEach(t => t.stop())
-    setStream(null); setCamReady(false)
-    if (videoRef.current) videoRef.current.srcObject = null
-  }, [stream])
-
+  // Start or stop camera when mode changes
   useEffect(() => {
-    if (mode === 'camera') void startCamera()
-    return stopCamera
+    if (mode === 'camera' && !slot.file) {
+      void startCamera()
+    }
+    return () => {
+      if (mode === 'camera') stopCamera()
+    }
   }, [mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Always stop camera on unmount
+  useEffect(() => stopCamera, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   const capture = () => {
-    if (!videoRef.current || !canvasRef.current) return
-    const v = videoRef.current; const c = canvasRef.current
-    c.width = v.videoWidth; c.height = v.videoHeight
-    c.getContext('2d')?.drawImage(v, 0, 0)
-    c.toBlob(blob => {
-      if (!blob) return
-      const file = new File([blob], `selfie-${Date.now()}.jpg`, { type: 'image/jpeg' })
-      onChange(file); stopCamera()
-    }, 'image/jpeg', 0.92)
+    const video = videoRef.current
+    const canvas = canvasRef.current
+    if (!video || !canvas) return
+
+    // Ensure we have real dimensions; on some mobiles videoWidth may still be 0
+    const w = video.videoWidth || video.clientWidth || 640
+    const h = video.videoHeight || video.clientHeight || 480
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, w, h)
+    canvas.toBlob(
+      blob => {
+        if (!blob || blob.size < 100) {
+          setCamErr('Image capture failed — please retake or upload a photo instead.')
+          return
+        }
+        const file = new File([blob], `selfie-${Date.now()}.jpg`, { type: 'image/jpeg' })
+        onChange(file)
+        stopCamera()
+      },
+      'image/jpeg',
+      0.92,
+    )
   }
 
   const preview = useMemo(
-    () => slot.file?.type.startsWith('image/') ? URL.createObjectURL(slot.file) : '',
+    () => (slot.file?.type.startsWith('image/') ? URL.createObjectURL(slot.file) : ''),
     [slot.file],
   )
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
@@ -209,7 +260,7 @@ function SelfieCapture({
       {!slot.file && (
         <div className="mt-3 flex gap-2">
           <button type="button"
-            onClick={() => { onModeChange('upload'); stopCamera() }}
+            onClick={() => { stopCamera(); onModeChange('upload') }}
             className={`flex-1 rounded-xl border py-2 text-sm font-semibold transition ${mode === 'upload' ? 'border-brand-700 bg-brand-50 text-brand-950' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}>
             <DocumentArrowUpIcon className="inline h-4 w-4 mr-1" /> Upload photo
           </button>
@@ -235,25 +286,36 @@ function SelfieCapture({
         <div className="mt-3">
           {camErr ? (
             <div className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
-              {camErr}
-              <button type="button" onClick={() => void startCamera()}
-                className="ml-2 text-xs font-semibold underline">Retry</button>
+              <p>{camErr}</p>
+              <div className="mt-2 flex gap-2">
+                <button type="button" onClick={() => void startCamera()}
+                  className="text-xs font-semibold underline">Retry</button>
+                <button type="button" onClick={() => { stopCamera(); onModeChange('upload') }}
+                  className="text-xs font-semibold underline">Upload photo instead</button>
+              </div>
             </div>
-          ) : camReady ? (
+          ) : !camReady ? (
+            <div className="flex items-center gap-2 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
+              <ArrowPathIcon className="h-4 w-4 animate-spin flex-shrink-0" /> Starting camera…
+            </div>
+          ) : (
             <div className="space-y-2">
-              <video ref={videoRef} className="w-full rounded-xl bg-black" autoPlay playsInline muted />
+              {/* playsInline is essential for iOS Safari; muted required for autoplay policy */}
+              <video
+                ref={videoRef}
+                className="w-full rounded-xl bg-black"
+                autoPlay
+                playsInline
+                muted
+              />
               <button type="button" onClick={capture}
                 className="w-full rounded-xl bg-brand-950 py-2.5 text-sm font-bold text-white">
                 <CameraIcon className="inline h-4 w-4 mr-1" /> Take photo
               </button>
-              <button type="button" onClick={stopCamera}
+              <button type="button" onClick={() => { stopCamera(); onModeChange('upload') }}
                 className="w-full rounded-xl border border-gray-300 py-2 text-sm text-gray-700">
                 Cancel
               </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 rounded-xl bg-gray-50 p-3 text-sm text-gray-600">
-              <ArrowPathIcon className="h-4 w-4 animate-spin" /> Starting camera…
             </div>
           )}
         </div>
@@ -265,9 +327,9 @@ function SelfieCapture({
           {preview && <img src={preview} alt="Selfie preview" className="h-16 w-16 rounded-lg border object-cover" />}
           <div className="flex-1 min-w-0">
             <p className="truncate text-sm font-medium text-gray-900">{slot.file.name}</p>
-            <p className="text-xs text-gray-500">{(slot.file.size / 1024).toFixed(0)} KB · live selfie</p>
+            <p className="text-xs text-gray-500">{(slot.file.size / 1024).toFixed(0)} KB</p>
           </div>
-          <button type="button" onClick={onRemove} aria-label="Remove selfie"
+          <button type="button" onClick={() => { onRemove() }} aria-label="Remove selfie"
             className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50">
             <TrashIcon className="h-4 w-4" />
           </button>

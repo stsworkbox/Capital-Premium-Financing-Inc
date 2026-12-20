@@ -203,6 +203,55 @@ def send_welcome_email(to_email: str, first_name: str, verification_url: str | N
 def send_welcome_email_with_verification(
     to_email: str, first_name: str, token: str
 ) -> None:
-    """Convenience wrapper — builds the verification URL then calls send_welcome_email."""
+    """Send a professional DBDA Enterprises LLC email verification email."""
     verification_url = settings.FRONTEND_URL + "/auth/verify-email?token=" + token
-    send_welcome_email(to_email, first_name, verification_url=verification_url)
+    subject = "Verify Your Email Address | DBDA Enterprises LLC"
+
+    text_body = (
+        "Dear " + first_name + ",\n\n"
+        "Thank you for registering with DBDA Enterprises LLC.\n\n"
+        "Please verify your email address by visiting the link below to complete your email verification.\n\n"
+        + verification_url + "\n\n"
+        "This link expires in 72 hours. If you did not initiate this registration, "
+        "you may disregard this message.\n\n"
+        "Regards,\n"
+        "DBDA Enterprises LLC Customer Services\n"
+    )
+
+    html_body = (
+        _HEADER
+        + '<tr><td style="padding:40px;">'
+        '<h1 style="margin:0 0 8px;font-size:22px;color:#0f172a;font-weight:700;">Verify Your Email Address</h1>'
+        '<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.7;">'
+        "Dear " + first_name + ","
+        "</p>"
+        '<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.7;">'
+        "Thank you for registering with DBDA Enterprises LLC."
+        "</p>"
+        '<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.7;">'
+        "Please verify your email address by selecting the button below to complete your email verification."
+        "</p>"
+        '<div style="text-align:center;margin:36px 0;">'
+        '<a href="' + verification_url + '"'
+        ' style="display:inline-block;padding:14px 40px;'
+        "background:linear-gradient(135deg,#060e24,#1e3a8a);"
+        "color:#ffffff;font-weight:700;font-size:15px;border-radius:12px;"
+        'text-decoration:none;box-shadow:0 4px 16px rgba(6,14,36,0.3);letter-spacing:0.3px;">'
+        "Verify Email Address"
+        "</a></div>"
+        '<p style="margin:0 0 8px;color:#94a3b8;font-size:13px;line-height:1.6;">'
+        "If you did not initiate this registration, you may disregard this message."
+        "</p>"
+        '<p style="margin:0;color:#94a3b8;font-size:12px;">Link expires in 72 hours. '
+        "Or copy: "
+        '<a href="' + verification_url + '" style="color:#1d4ed8;word-break:break-all;font-size:12px;">'
+        + verification_url + "</a></p>"
+        '<div style="margin-top:36px;padding-top:24px;border-top:1px solid #e2e8f0;">'
+        '<p style="margin:0;color:#475569;font-size:14px;">Regards,</p>'
+        '<p style="margin:4px 0 0;font-weight:600;color:#0f172a;font-size:14px;">DBDA Enterprises LLC Customer Services</p>'
+        "</div>"
+        "</td></tr>"
+        + _footer()
+    )
+
+    _send(to_email, subject, html_body, text_body)

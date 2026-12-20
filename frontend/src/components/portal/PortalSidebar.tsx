@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Squares2X2Icon,
+  Squares2X2Icon, ArrowsRightLeftIcon,
   ChatBubbleLeftRightIcon, BellIcon, UserCircleIcon,
   Cog6ToothIcon, ArrowRightOnRectangleIcon,
   XMarkIcon, ChevronLeftIcon, ChevronRightIcon, ShieldCheckIcon,
@@ -11,7 +11,8 @@ import { usePortal } from '@/context/PortalContext'
 import { cn, getInitials } from '@/lib/utils'
 
 const navItems = [
-  { label: 'Dashboard',      to: '/portal',               icon: Squares2X2Icon,        end: true },
+  { label: 'Dashboard',      to: '/portal',               icon: Squares2X2Icon,          end: true },
+  { label: 'Transfers',      to: '/portal/transfers',     icon: ArrowsRightLeftIcon },
   { label: 'Support',        to: '/portal/support',        icon: ChatBubbleLeftRightIcon },
   { label: 'Notifications',  to: '/portal/notifications',  icon: BellIcon,               badge: 'notificationCount' },
   { label: 'Onboarding',     to: '/portal/onboarding',      icon: ShieldCheckIcon },

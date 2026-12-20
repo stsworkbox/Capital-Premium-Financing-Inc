@@ -233,29 +233,65 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      {/* Sample document upload */}
+      {/* Supporting documents upload */}
       {needsDocument && (
         <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h3 className="font-bold text-brand-950">Upload a supporting document</h3>
+          <h3 className="font-bold text-brand-950">Supporting Documents</h3>
           <p className="mt-2 text-sm text-gray-600">
-            Do not upload real government-issued ID, passports, bank statements, payment-card details, or Social Security numbers. This platform does not verify identity documents.
-            PDF, JPG, or PNG only, up to 2 MB.
+            Upload documents requested by DBDA Enterprises LLC Customer Support or our account review team.
+            Documents may include identification, proof of address, application supporting materials,
+            or other documents specifically requested in connection with your account or application.
           </p>
+          <div className="mt-4 rounded-xl border border-gray-100 bg-gray-50 p-4 text-sm text-gray-600 space-y-1">
+            <p><span className="font-semibold text-gray-800">Accepted formats:</span> PDF, JPG, PNG — maximum 10 MB per file.</p>
+            <p><span className="font-semibold text-gray-800">Privacy:</span> Documents are stored securely and are accessible only to you and authorised administrators.</p>
+          </div>
+
           <label className="mt-4 flex cursor-pointer items-center gap-2 rounded-xl border-2 border-dashed border-brand-200 p-4 text-sm font-medium text-brand-950 hover:bg-brand-50 transition-colors">
             <DocumentArrowUpIcon className="h-5 w-5 shrink-0" />
             {file?.name || 'Choose a document to upload'}
             <input className="sr-only" type="file" accept="application/pdf,image/jpeg,image/png" onChange={e => setFile(e.target.files?.[0] || null)} />
           </label>
+
           <label className="mt-3 block text-sm font-medium text-gray-700">
-            Document type
+            Document category
             <select value={docType} onChange={e => setDocType(e.target.value as 'sample_identity' | 'sample_address')} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 text-sm">
               <option value="sample_identity">Identity document</option>
-              <option value="sample_address">Address document</option>
+              <option value="sample_address">Proof of address</option>
             </select>
           </label>
+
           <button onClick={upload} disabled={busy || !file} className="mt-4 btn-primary disabled:opacity-50">
-            {busy ? 'Uploading…' : 'Upload sample document'}
+            {busy ? 'Uploading…' : 'Submit Document'}
           </button>
+
+          {/* Document history */}
+          {profile.documents.length > 0 && (
+            <div className="mt-6">
+              <h4 className="text-sm font-semibold text-gray-800">Submission history</h4>
+              <ul className="mt-2 space-y-2">
+                {profile.documents.map(doc => {
+                  const statusLabels: Record<string, { label: string; cls: string }> = {
+                    pending:    { label: 'Submitted',                    cls: 'bg-blue-100 text-blue-800' },
+                    received:   { label: 'Under Review',                 cls: 'bg-amber-100 text-amber-800' },
+                    approved:   { label: 'Approved',                     cls: 'bg-emerald-100 text-emerald-800' },
+                    rejected:   { label: 'Rejected',                     cls: 'bg-red-100 text-red-800' },
+                    more_info:  { label: 'Additional Information Required', cls: 'bg-orange-100 text-orange-800' },
+                  }
+                  const badge = statusLabels[doc.status] ?? { label: 'Submitted', cls: 'bg-gray-100 text-gray-700' }
+                  return (
+                    <li key={doc.id} className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 p-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-gray-900">{doc.original_name}</p>
+                        <p className="text-xs text-gray-500">{doc.document_type.replace(/_/g, ' ')} · {Math.ceil(doc.size_bytes / 1024)} KB</p>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}>{badge.label}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
         </section>
       )}
 
@@ -283,9 +319,6 @@ export default function OnboardingPage() {
         </button>
       </section>
 
-      <p className="text-xs text-gray-400">
-        DBDA Online Banking provides simulated account services. Profile approval does not activate a licensed bank account.
-      </p>
     </div>
   )
 }

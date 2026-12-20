@@ -30,6 +30,7 @@ const ResetPasswordPage  = lazy(() => import('@/pages/auth/ResetPasswordPage'))
 const VerifyEmailPage    = lazy(() => import('@/pages/auth/VerifyEmailPage'))
 
 const DashboardPage      = lazy(() => import('@/pages/portal/DashboardPage'))
+const TransfersPage      = lazy(() => import('@/pages/portal/TransfersPage'))
 const NotificationsPage  = lazy(() => import('@/pages/portal/NotificationsPage'))
 const SupportPage        = lazy(() => import('@/pages/portal/SupportPage'))
 const ProfilePage        = lazy(() => import('@/pages/portal/ProfilePage'))
@@ -103,6 +104,7 @@ export default function App() {
               {/* ── Customer portal ── */}
               <Route path="/portal" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
                 <Route index            element={<DashboardPage />} />
+                <Route path="transfers"     element={<TransfersPage />} />
                 <Route path="apply"         element={<Navigate to="/portal" replace />} />
                 <Route path="applications"  element={<Navigate to="/portal" replace />} />
                 <Route path="documents"     element={<Navigate to="/portal" replace />} />
