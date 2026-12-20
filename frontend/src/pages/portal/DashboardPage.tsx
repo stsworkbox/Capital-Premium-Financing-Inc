@@ -271,7 +271,7 @@ function OnboardingStatusBanner({
   )
 }
 
-// ── Account details card ──────────────────────────────────────────────────────
+// ── Professional Account Cards ────────────────────────────────────────────────
 
 function CopyButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false)
@@ -281,25 +281,168 @@ function CopyButton({ value }: { value: string }) {
     })
   }
   return (
-    <button onClick={copy} title="Copy" className="ml-1.5 inline-flex items-center gap-0.5 rounded-md border border-gray-200 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500 hover:border-brand-400 hover:text-brand-700 transition-colors">
-      {copied ? <CheckCircleIcon className="h-3 w-3 text-emerald-600" /> : <IdentificationIcon className="h-3 w-3" />}
-      {copied ? 'Copied' : 'Copy'}
+    <button onClick={copy} title="Copy to clipboard"
+      className="ml-2 inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2 py-0.5 text-[11px] font-semibold text-gray-500 hover:border-brand-400 hover:text-brand-700 transition-colors">
+      {copied
+        ? <><CheckCircleIcon className="h-3 w-3 text-emerald-600" />Copied</>
+        : <><IdentificationIcon className="h-3 w-3" />Copy</>}
     </button>
   )
 }
 
-// Platform-safe routing number derived deterministically from account identifier.
-// Not a real ABA routing number. Formatted for display only; cannot initiate transfers.
-function platformRoutingNumber(accountIdentifier: string): string {
-  let hash = 0
-  for (let i = 0; i < accountIdentifier.length; i++) {
-    hash = (hash * 31 + accountIdentifier.charCodeAt(i)) >>> 0
-  }
-  // Always starts with 0 to avoid resembling real ABA routing numbers (which start 0–3)
-  return '0' + String(hash % 100000000).padStart(8, '0')
+function platformRoutingNumber(id: string): string {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return '0' + String(h % 100000000).padStart(8, '0')
 }
 
-function AccountDetailsPanel({
+const CHECKING_FEATURES = [
+  { label: 'Everyday account management', desc: 'Organise regular income, bills and daily purchases from one central account.' },
+  { label: 'Transaction history', desc: 'Review incoming and outgoing payment records with clear reference numbers.' },
+  { label: 'Activity monitoring', desc: 'Stay informed about every movement on your account in real time.' },
+  { label: 'Transfer requests', desc: 'Send funds between accounts or to other registered customers on the platform.' },
+  { label: 'Account security', desc: 'Secure access to your account details and customer support.' },
+]
+
+const SAVINGS_FEATURES = [
+  { label: 'Personal savings organisation', desc: 'Keep money set aside for future needs separate from everyday spending.' },
+  { label: 'Goal-based saving', desc: 'Build toward short-term and long-term financial goals at your own pace.' },
+  { label: 'Balance monitoring', desc: 'Track your savings balance and review deposit and withdrawal records.' },
+  { label: 'Activity history', desc: 'A clear record of every savings transaction for financial planning.' },
+  { label: 'Financial planning support', desc: 'Use your savings account as a foundation for consistent budgeting habits.' },
+]
+
+function AccountCard({
+  acct,
+  holderName,
+}: {
+  acct: AccountSummary
+  holderName: string
+}) {
+  const isChecking = acct.account_type === 'checking'
+  const routing = platformRoutingNumber(acct.account_identifier)
+  const features = isChecking ? CHECKING_FEATURES : SAVINGS_FEATURES
+
+  return (
+    <article className={`overflow-hidden rounded-2xl shadow-sm border ${isChecking ? 'border-brand-200' : 'border-emerald-200'}`}>
+
+      {/* Card header */}
+      <div className={`p-6 ${isChecking
+        ? 'bg-gradient-to-br from-brand-950 via-brand-900 to-brand-800'
+        : 'bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-800'
+      } text-white`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${isChecking ? 'bg-gold-500/20 border border-gold-400/30' : 'bg-white/15 border border-white/20'}`}>
+                {isChecking
+                  ? <BanknotesIcon className="h-5 w-5 text-gold-300" />
+                  : <ChartBarSquareIcon className="h-5 w-5 text-emerald-200" />}
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-widest text-white/60">DBDA Enterprises LLC</p>
+                <h3 className="text-lg font-display font-bold leading-tight">
+                  {isChecking ? 'Personal Checking Account' : 'Personal Savings Account'}
+                </h3>
+              </div>
+            </div>
+            <p className="mt-2 text-sm text-white/75 leading-relaxed max-w-sm">
+              {isChecking
+                ? 'A convenient everyday account designed to help you manage regular banking activities, organise your finances and monitor your account activity.'
+                : 'An account designed to help you organise money set aside for future needs, financial goals and planned expenses.'}
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white">
+            Active
+          </span>
+        </div>
+
+        {/* Balance display */}
+        <div className="mt-5 flex flex-wrap items-end gap-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-white/50">Available Balance</p>
+            <p className="mt-1 text-3xl font-bold font-display">{money(acct.available_balance)}</p>
+          </div>
+          {Number(acct.reserved_balance) > 0 && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/50">Reserved</p>
+              <p className="mt-1 text-xl font-semibold text-amber-300">{money(acct.reserved_balance)}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Account details */}
+      <div className="bg-white p-6">
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Account Holder</dt>
+            <dd className="mt-1 text-sm font-semibold text-gray-900">{holderName}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Account Type</dt>
+            <dd className="mt-1 text-sm font-semibold text-gray-900 capitalize">{acct.account_type}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Status</dt>
+            <dd className="mt-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Active
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Account Number</dt>
+            <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900 flex-wrap gap-1">
+              {acct.account_identifier}
+              <CopyButton value={acct.account_identifier} />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Platform Reference</dt>
+            <dd className="mt-1 font-mono text-sm font-medium text-gray-900 flex items-center flex-wrap gap-1">
+              {routing}
+              <CopyButton value={routing} />
+            </dd>
+            <p className="mt-0.5 text-[10px] text-gray-400">Platform identifier — not a real routing number</p>
+          </div>
+        </dl>
+      </div>
+
+      {/* Account features */}
+      <div className={`border-t p-6 ${isChecking ? 'bg-brand-50/40 border-brand-100' : 'bg-emerald-50/40 border-emerald-100'}`}>
+        <h4 className="text-sm font-bold text-gray-900 mb-4">
+          {isChecking ? 'Checking Account Features' : 'Savings Account Features'}
+        </h4>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {features.map(f => (
+            <li key={f.label} className="flex items-start gap-2.5">
+              <CheckCircleIcon className={`h-4 w-4 mt-0.5 shrink-0 ${isChecking ? 'text-brand-700' : 'text-emerald-700'}`} />
+              <div>
+                <p className="text-sm font-semibold text-gray-800">{f.label}</p>
+                <p className="text-xs text-gray-500 leading-relaxed">{f.desc}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Account description */}
+      <div className="border-t border-gray-100 bg-white p-6">
+        <h4 className="text-sm font-bold text-gray-900 mb-2">
+          {isChecking ? 'About Checking Accounts' : 'About Savings Accounts'}
+        </h4>
+        <p className="text-sm text-gray-600 leading-relaxed">
+          {isChecking
+            ? 'A checking account is designed for everyday use. It allows you to manage regular income such as salary payments, make routine payments and track your day-to-day financial activity. Unlike a savings account, the checking account is optimised for frequent transactions and is the right account for recurring expenses, subscriptions and regular financial management.'
+            : 'A savings account is designed to hold money you intend to set aside rather than spend immediately. It is well suited to building reserves for planned expenses, emergencies or longer-term financial goals. Unlike a checking account, the savings account is best used for consistent deposits over time rather than high-frequency transactions.'}
+        </p>
+      </div>
+    </article>
+  )
+}
+
+function AccountsSection({
   accounts,
   holderName,
 }: {
@@ -307,60 +450,77 @@ function AccountDetailsPanel({
   holderName: string
 }) {
   if (accounts.length === 0) return null
+
+  const hasChecking = accounts.some(a => a.account_type === 'checking')
+  const hasSavings = accounts.some(a => a.account_type === 'savings')
+
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-      <div className="border-b border-gray-100 p-5">
-        <h2 className="font-display text-xl font-bold text-brand-950">Account Details</h2>
+    <section className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-gold-600">Your accounts</p>
+          <h2 className="mt-1 font-display text-2xl font-bold text-brand-950">
+            {accounts.length === 1 ? 'Account Overview' : 'Checking & Savings'}
+          </h2>
+        </div>
       </div>
-      <div className="divide-y divide-gray-100">
+
+      {/* One card per account */}
+      <div className="grid gap-6 xl:grid-cols-2">
         {accounts.map(acct => (
-          <div key={acct.account_id} className="p-5">
-            <div className="flex items-center gap-2 mb-4">
-              <span className="rounded-full bg-brand-100 px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-brand-800">
-                {acct.account_type === 'checking' ? 'Checking Account' : 'Savings Account'}
-              </span>
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${acct.available_balance !== '0.00' || acct.total_simulated_credits !== undefined ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'}`}>
-                Active
-              </span>
-            </div>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Holder</dt>
-                <dd className="mt-1 font-medium text-gray-900">{holderName}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Type</dt>
-                <dd className="mt-1 font-medium text-gray-900 capitalize">{acct.account_type}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account Number</dt>
-                <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900">
-                  {acct.account_identifier}
-                  <CopyButton value={acct.account_identifier} />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Platform Routing</dt>
-                <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900">
-                  {platformRoutingNumber(acct.account_identifier)}
-                  <CopyButton value={platformRoutingNumber(acct.account_identifier)} />
-                </dd>
-                <p className="mt-0.5 text-[10px] text-gray-400">Platform identifier only — not a real routing number</p>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Available Balance</dt>
-                <dd className="mt-1 text-lg font-bold text-gray-900">{money(acct.available_balance)}</dd>
-              </div>
-              {Number(acct.reserved_balance) > 0 && (
-                <div>
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Reserved Balance</dt>
-                  <dd className="mt-1 font-semibold text-amber-700">{money(acct.reserved_balance)}</dd>
-                </div>
-              )}
-            </dl>
-          </div>
+          <AccountCard key={acct.account_id} acct={acct} holderName={holderName} />
         ))}
       </div>
+
+      {/* Comparison section — only when customer has both */}
+      {hasChecking && hasSavings && (
+        <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="border-b border-gray-100 bg-gray-50 px-6 py-4">
+            <h3 className="font-display text-lg font-bold text-brand-950">Checking vs Savings</h3>
+            <p className="mt-0.5 text-sm text-gray-500">A guide to using each account for the right purpose.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-100">
+                  <th className="p-4 text-left text-xs font-bold uppercase tracking-wide text-gray-500 w-1/3">Feature</th>
+                  <th className="p-4 text-left text-xs font-bold uppercase tracking-wide text-brand-800 w-1/3">
+                    <span className="inline-flex items-center gap-1.5">
+                      <BanknotesIcon className="h-3.5 w-3.5" />Checking
+                    </span>
+                  </th>
+                  <th className="p-4 text-left text-xs font-bold uppercase tracking-wide text-emerald-800 w-1/3">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ChartBarSquareIcon className="h-3.5 w-3.5" />Savings
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {[
+                  ['Primary purpose', 'Everyday financial management', 'Setting money aside for future goals'],
+                  ['Typical usage', 'Salary, bills, regular payments', 'Reserves, planned expenses, goal-building'],
+                  ['Transaction activity', 'Frequent and ongoing', 'Periodic deposits and withdrawals'],
+                  ['Money management', 'Day-to-day spending and budgeting', 'Medium and long-term financial planning'],
+                  ['Best suited for', 'Regular financial activities and monitoring', 'Building financial reserves over time'],
+                  ['Transfer requests', 'Supported', 'Supported'],
+                ].map(([feature, checking, savings]) => (
+                  <tr key={feature} className="hover:bg-gray-50/50 transition-colors">
+                    <td className="p-4 font-medium text-gray-700">{feature}</td>
+                    <td className="p-4 text-gray-600">{checking}</td>
+                    <td className="p-4 text-gray-600">{savings}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-gray-100 bg-gray-50 px-6 py-4">
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Both accounts are held within your DBDA Enterprises LLC profile. You can hold one Checking and one Savings account. Use your Checking account for regular income and spending, and your Savings account to build reserves you do not need immediate access to.
+            </p>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -869,39 +1029,6 @@ function Transfers({ items }: { items: DemoTransfer[] }) {
 
 // ── Multi-account cards ───────────────────────────────────────────────────────
 
-/** Shows per-account balance cards when the customer has more than one account. */
-function MultiAccountCards({ accounts }: { accounts: AccountSummary[] }) {
-  if (accounts.length <= 1) return null
-  return (
-    <section>
-      <h2 className="mb-3 font-display text-lg font-bold text-brand-950">Your accounts</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {accounts.map(acct => (
-          <article
-            key={acct.account_id}
-            className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-brand-800">
-                {acct.account_type}
-              </span>
-              <span className="font-mono text-xs text-gray-400">{acct.account_identifier}</span>
-            </div>
-            <p className="mt-4 text-2xl font-bold text-gray-900">{money(acct.available_balance)}</p>
-            <p className="text-xs text-gray-500">Available</p>
-            {Number(acct.reserved_balance) > 0 && (
-              <p className="mt-1 text-sm text-amber-700">
-                <LockClosedIcon className="inline h-3.5 w-3.5 mr-1" />
-                {money(acct.reserved_balance)} reserved
-              </p>
-            )}
-          </article>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 /** Prompts a single-account customer to request a second account type. */
 function OpenAdditionalAccountPrompt({
   accounts,
@@ -1062,11 +1189,8 @@ export default function DashboardPage() {
         <Card icon={IdentificationIcon} label="Account number" value={overview.account_identifier} mono />
       </section>
 
-      {/* Per-account balance breakdown (shown when customer holds 2 accounts) */}
-      <MultiAccountCards accounts={accounts} />
-
-      {/* Professional account details with holder name, routing, copy buttons */}
-      <AccountDetailsPanel accounts={accounts} holderName={fullName} />
+      {/* Professional checking & savings account cards with details and comparison */}
+      <AccountsSection accounts={accounts} holderName={fullName} />
 
       {/* Prompt to open an additional account (shown when customer has only 1) */}
       <OpenAdditionalAccountPrompt accounts={accounts} onRequested={load} />
