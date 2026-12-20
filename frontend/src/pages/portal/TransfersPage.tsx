@@ -293,8 +293,7 @@ function AchForm({ accounts }: { accounts: AccountOption[] }) {
   const submit = async () => {
     setBusy(true); setError('')
     try {
-      const description = `ACH to ${recipientName} at ${bankName}${memo ? ' — ' + memo : ''}`
-      const t = await demoBankingService.requestWithdrawal(amount, `ACH · ${acctNum.slice(-4)} · ${bankName}`, fromId || undefined)
+      const t = await demoBankingService.requestWithdrawal(amount, `ACH · ${acctNum.slice(-4)} · ${bankName}${memo ? ' — ' + memo : ''}`, fromId || undefined)
       setSuccess(`ACH transfer ${t.reference} has been submitted and is under review.`)
       setStep('done')
     } catch (err) { setError(requestError(err)) }
