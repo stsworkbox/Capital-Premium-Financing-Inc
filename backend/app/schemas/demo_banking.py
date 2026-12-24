@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.models.demo_banking import LedgerEntryType, WithdrawalStatus
+from app.models.demo_banking import FeeType, LedgerEntryType, TransferStatus, WithdrawalStatus
 
 MAX_DEMO_AMOUNT = Decimal("1000000000.00")
 
@@ -184,7 +184,117 @@ class DemoTransferResponse(BaseModel):
     amount: Decimal
     description: str
     counterparty_account_identifier: str | None
+    # Transaction progression
+    status: str
+    failure_reason: str | None = None
+    # Balance snapshot — sender view only (None for recipient)
+    sender_opening_balance: Decimal | None = None
+    sender_closing_balance: Decimal | None = None
+    # Fee disclosure — sender view only
+    total_fees_charged: Decimal = Decimal("0.00")
+    applied_fees: list["AppliedFeeResponse"] = []
     created_at: datetime
+
+
+class AppliedFeeResponse(BaseModel):
+    fee_type: str
+    description: str
+    amount: str
+
+
+class FeePreviewResponse(BaseModel):
+    """Fee preview returned before the customer confirms a transfer."""
+    fee_type: str
+    description: str
+    amount: str
+    is_flat: bool
+
+
+class TransferFeePreviewResponse(BaseModel):
+    """Full fee preview for a proposed transfer."""
+    transfer_amount: Decimal
+    fees: list[FeePreviewResponse]
+    total_fees: Decimal
+    total_required: Decimal
+
+
+# ── Fee configuration schemas ─────────────────────────────────────────────────
+
+class FeeConfigurationCreate(BaseModel):
+    fee_type: str = Field(description="COT | TAX | IMF | DEM | ATC")
+    is_flat: bool = Field(description="True = fixed currency amount; False = percentage")
+    fee_amount: Decimal = Field(gt=0, description="Flat amount or percentage value. Must be > 0.")
+    description: str = Field(min_length=3, max_length=300)
+    is_enabled: bool = True
+
+    @field_validator("fee_type")
+    @classmethod
+    def fee_type_valid(cls, v: str) -> str:
+        valid = {f.value for f in FeeType}
+        if v.upper() not in valid:
+            raise ValueError(f"fee_type must be one of: {sorted(valid)}")
+        return v.upper()
+
+    @field_validator("fee_amount")
+    @classmethod
+    def amount_in_range(cls, v: Decimal) -> Decimal:
+        v = Decimal(v).quantize(Decimal("0.0001"))
+        if not v.is_finite() or v <= 0:
+            raise ValueError("fee_amount must be a positive finite number.")
+        return v
+
+
+class FeeConfigurationUpdate(BaseModel):
+    is_enabled: bool
+
+
+class FeeConfigurationResponse(BaseModel):
+    id: str
+    account_id: str
+    fee_type: str
+    is_flat: bool
+    fee_amount: Decimal
+    description: str
+    is_enabled: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ── Auth-code schemas ─────────────────────────────────────────────────────────
+
+class TransferAuthCodeRequest(BaseModel):
+    """Request a one-time authentication code for a pending transfer."""
+    transfer_id: str = Field(min_length=36, max_length=36)
+
+
+class TransferAuthCodeVerify(BaseModel):
+    """Verify the OTP for a pending transfer."""
+    transfer_id: str = Field(min_length=36, max_length=36)
+    code: str = Field(min_length=4, max_length=12, description="The code delivered to the account holder.")
+
+    @field_validator("code")
+    @classmethod
+    def code_stripped(cls, v: str) -> str:
+        return v.strip()
+
+
+class TransferAuthCodeResponse(BaseModel):
+    """
+    Returned after requesting an auth code.
+    The code itself is NEVER included in this response.
+    """
+    transfer_id: str
+    delivery_channel: str
+    expires_in_seconds: int
+    max_attempts: int
+    message: str
+
+
+class TransferAuthVerifyResponse(BaseModel):
+    transfer_id: str
+    verified: bool
+    message: str
 
 
 class AccountSummary(BaseModel):

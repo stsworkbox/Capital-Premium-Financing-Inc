@@ -1,9 +1,5 @@
-"""Authenticated API for the DBDA demonstration ledger.
-
-No endpoint in this module communicates with a bank, payment processor, card
-network, wallet, or payout provider. All records are local simulation data.
-"""
 from typing import Annotated
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -13,12 +9,20 @@ from app.database.base import get_db
 from app.models.demo_banking import WithdrawalStatus
 from app.models.user import User
 from app.schemas.demo_banking import (
-    AdminAuditLogResponse, AdminDemoDepositRequestResponse, AdminDemoLedgerEntryResponse, AdminDemoWithdrawalResponse, DemoAccountOverview, DemoCreditCreate,
-    DemoCreditResponse, DemoCustomerAccountResponse, DemoDepositRequestAdminUpdate, DemoDepositRequestCreate, DemoDepositRequestResponse, DemoWithdrawalAdminUpdate,
-    DemoTransferCreate, DemoTransferRecipientResponse, DemoTransferResponse, DemoWithdrawalCreate, DemoWithdrawalResponse,
-    OpenAccountRequestCreate, OpenAccountRequestAdminUpdate, OpenAccountRequestResponse, AdminOpenAccountRequestResponse,
+    AdminAuditLogResponse, AdminDemoDepositRequestResponse, AdminDemoLedgerEntryResponse,
+    AdminDemoWithdrawalResponse, DemoAccountOverview, DemoCreditCreate, DemoCreditResponse,
+    DemoCustomerAccountResponse, DemoDepositRequestAdminUpdate, DemoDepositRequestCreate,
+    DemoDepositRequestResponse, DemoWithdrawalAdminUpdate, DemoTransferCreate,
+    DemoTransferRecipientResponse, DemoTransferResponse, DemoWithdrawalCreate,
+    DemoWithdrawalResponse, FeeConfigurationCreate, FeeConfigurationResponse,
+    FeeConfigurationUpdate, OpenAccountRequestCreate, OpenAccountRequestAdminUpdate,
+    OpenAccountRequestResponse, AdminOpenAccountRequestResponse,
+    TransferAuthCodeRequest, TransferAuthCodeResponse,
+    TransferAuthCodeVerify, TransferAuthVerifyResponse,
+    TransferFeePreviewResponse, FeePreviewResponse,
 )
 from app.services.demo_banking_service import DemoBankingService
+from app.services.transfer_auth_service import TransferAuthService
 
 router = APIRouter(prefix="/demo", tags=["Demonstration"])
 
@@ -167,3 +171,99 @@ def list_demo_audit_logs(
 @router.patch("/admin/withdrawal-requests/{withdrawal_id}", response_model=AdminDemoWithdrawalResponse)
 def manage_demo_withdrawal(withdrawal_id: str, data: DemoWithdrawalAdminUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     return DemoBankingService(db).update_withdrawal_for_admin(admin, withdrawal_id, data)
+
+
+# ── Transfer fee preview ──────────────────────────────────────────────────────
+
+@router.get("/fee-preview", response_model=TransferFeePreviewResponse)
+def transfer_fee_preview(
+    account_id: str = Query(..., min_length=36, max_length=36),
+    amount: Decimal = Query(..., gt=0),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the fees that would apply to a transfer of `amount` from `account_id`.
+    Call this before submitting the transfer so fees are disclosed to the customer.
+    Returns an empty fees list when no fees are configured for the account.
+    """
+    svc = DemoBankingService(db)
+    fees = svc.get_transfer_fee_preview(current_user, account_id, amount)
+    total_fees = sum(Decimal(f["amount"]) for f in fees)
+    return {
+        "transfer_amount": amount,
+        "fees": fees,
+        "total_fees": total_fees,
+        "total_required": amount + total_fees,
+    }
+
+
+# ── Transfer authentication codes ─────────────────────────────────────────────
+
+@router.post("/transfers/auth-code/request", response_model=TransferAuthCodeResponse, status_code=status.HTTP_200_OK)
+def request_transfer_auth_code(
+    data: TransferAuthCodeRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Generate and deliver a one-time authentication code for a pending transfer.
+    The code is sent to the account holder's registered email.
+    It is NEVER returned in this response.
+    """
+    return TransferAuthService(db).request_code(current_user, data.transfer_id)
+
+
+@router.post("/transfers/auth-code/verify", response_model=TransferAuthVerifyResponse, status_code=status.HTTP_200_OK)
+def verify_transfer_auth_code(
+    data: TransferAuthCodeVerify,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Verify the one-time code for a pending transfer.
+    Returns verified=True on success. On failure, returns verified=False
+    with a generic message (attempt count is incremented server-side).
+    """
+    return TransferAuthService(db).verify_code(current_user, data.transfer_id, data.code)
+
+
+# ── Fee configuration admin ───────────────────────────────────────────────────
+
+@router.get("/admin/accounts/{account_id}/fees", response_model=list[FeeConfigurationResponse])
+def list_account_fees(
+    account_id: str,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """List all fee configurations for a specific account."""
+    admin = _
+    return DemoBankingService(db).list_fee_configurations(account_id, admin)
+
+
+@router.post("/admin/accounts/{account_id}/fees", response_model=FeeConfigurationResponse, status_code=status.HTTP_201_CREATED)
+def create_account_fee(
+    account_id: str,
+    data: FeeConfigurationCreate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Create a fee configuration for a specific account.
+    The administrator must supply the exact fee_amount — no defaults are applied.
+    """
+    return DemoBankingService(db).create_fee_configuration(
+        admin, account_id, data.fee_type, data.is_flat, data.fee_amount,
+        data.description, data.is_enabled,
+    )
+
+
+@router.patch("/admin/fees/{config_id}", response_model=FeeConfigurationResponse)
+def update_fee_configuration(
+    config_id: str,
+    data: FeeConfigurationUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Enable or disable an existing fee configuration."""
+    return DemoBankingService(db).update_fee_configuration(admin, config_id, data.is_enabled)

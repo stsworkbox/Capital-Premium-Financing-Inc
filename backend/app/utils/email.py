@@ -255,3 +255,44 @@ def send_welcome_email_with_verification(
     )
 
     _send(to_email, subject, html_body, text_body)
+
+
+def send_transfer_auth_code_email(
+    email: str,
+    first_name: str,
+    code: str,
+    transfer_reference: str,
+    expires_minutes: int,
+) -> None:
+    """Deliver a transfer authentication code to the account holder's email."""
+    subject = "Your DBDA Transfer Verification Code"
+    text_body = (
+        f"Hello {first_name},\n\n"
+        f"Your verification code for transfer {transfer_reference} is:\n\n"
+        f"    {code}\n\n"
+        f"This code expires in {expires_minutes} minutes.\n\n"
+        f"If you did not request this transfer, please contact support immediately.\n\n"
+        f"This code is for your use only. DBDA will never ask you to share it.\n\n"
+        f"DBDA Enterprises LLC\n"
+        f"This is a demonstration platform. No real funds are transferred."
+    )
+    html_body = f"""
+<html><body style="font-family:sans-serif;color:#1a1a2e;max-width:520px;margin:auto">
+<h2 style="color:#1a1a2e">Transfer Verification Code</h2>
+<p>Hello <strong>{first_name}</strong>,</p>
+<p>Your verification code for transfer <strong>{transfer_reference}</strong> is:</p>
+<div style="font-size:2rem;font-weight:bold;letter-spacing:.25rem;background:#f0f4ff;
+     border:1px solid #c7d2fe;border-radius:8px;padding:16px 24px;display:inline-block;
+     margin:16px 0">{code}</div>
+<p>This code expires in <strong>{expires_minutes} minutes</strong>.</p>
+<p style="color:#b91c1c;font-size:.9rem">
+  If you did not request this transfer, contact support immediately.<br>
+  DBDA will <strong>never</strong> ask you to share this code.
+</p>
+<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
+<p style="font-size:.8rem;color:#6b7280">
+  DBDA Enterprises LLC — Demonstration platform. No real funds are transferred.
+</p>
+</body></html>
+"""
+    _send(email, subject, html_body, text_body)

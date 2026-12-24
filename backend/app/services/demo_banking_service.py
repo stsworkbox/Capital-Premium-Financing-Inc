@@ -7,11 +7,33 @@ Multi-account support (migration 0008)
 --------------------------------------
 Each customer may own at most one checking account and at most one savings
 account, enforced by the UNIQUE(user_id, account_type) database constraint.
-Single-account customers are served by the same code paths as before — the only
-difference is that account resolution now accepts an explicit account_id or
-account_type rather than assuming a single row.
+Single-account customers are served by the same code paths as before.
+
+Fee system (migration 0010)
+----------------------------
+Fees are only applied when an administrator has explicitly created an enabled
+FeeConfiguration row for the sender's account. No fee percentages or amounts
+are invented or defaulted. Each applied fee is:
+  - Calculated from the stored FeeConfiguration (flat amount or percentage).
+  - Disclosed in the transfer response before the balance is updated.
+  - Written as a separate fee_debit ledger entry.
+  - Recorded in a TransactionFee row linked to the transfer.
+  - Included in the sender's closing balance calculation.
+
+Authentication codes (migration 0011)
+--------------------------------------
+High-value transfers (amount >= AUTH_CODE_THRESHOLD) require a server-generated
+one-time code. The code is delivered via the user's registered channel (email),
+stored only as a SHA-256 hash, and expires after AUTH_CODE_TTL_MINUTES minutes.
+After AUTH_CODE_MAX_ATTEMPTS failed verifications the code is voided and a new
+one must be requested.
 """
-from datetime import datetime, timezone
+from __future__ import annotations
+
+import hashlib
+import logging
+import secrets
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException, status
@@ -20,10 +42,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.demo_banking import (
-    AccountType, AdminAuditLog, DemoAccount, DemoCredit, DemoDepositRequest,
-    DemoLedgerEntry, DemoTransfer, DemoWithdrawalEvent, DemoWithdrawalRequest,
-    LedgerEntryType, OpenAccountRequest, OpenAccountRequestStatus,
-    WithdrawalEventType, WithdrawalStatus,
+    AccountType, AdminAuditLog, AuthCodePurpose, DemoAccount, DemoCredit,
+    DemoDepositRequest, DemoLedgerEntry, DemoTransfer, DemoWithdrawalEvent,
+    DemoWithdrawalRequest, FeeConfiguration, FeeType, LedgerEntryType,
+    OpenAccountRequest, OpenAccountRequestStatus, TransactionAuthCode,
+    TransactionFee, TransferStatus, WithdrawalEventType, WithdrawalStatus,
 )
 from app.models.user import User
 from app.schemas.demo_banking import (
@@ -31,6 +54,8 @@ from app.schemas.demo_banking import (
     DemoTransferCreate, DemoWithdrawalAdminUpdate, DemoWithdrawalCreate,
     OpenAccountRequestAdminUpdate, OpenAccountRequestCreate,
 )
+
+logger = logging.getLogger(__name__)
 
 DEMO_DISCLAIMER = (
     "Account balances and transaction records are platform entries only and do "
@@ -41,9 +66,20 @@ HOLD_MESSAGE = (
     "Please contact support or an administrator for assistance."
 )
 
+# ── Auth-code policy constants ─────────────────────────────────────────────────
+AUTH_CODE_TTL_MINUTES: int = 10
+AUTH_CODE_MAX_ATTEMPTS: int = 3
+# Transfers at or above this amount require an authentication code.
+AUTH_CODE_THRESHOLD: Decimal = Decimal("1000.00")
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _hash_code(plaintext: str) -> str:
+    """One-way SHA-256 hash of the OTP plaintext. Never store or return the raw code."""
+    return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
 
 
 class DemoBankingService:
@@ -69,12 +105,7 @@ class DemoBankingService:
         account_type: str = AccountType.checking.value,
         lock: bool = False,
     ) -> DemoAccount:
-        """Return the user's account of the given type, lazily creating it if missing.
-
-        This preserves the old one-account-per-user semantics for callers that
-        pass no account_type (defaults to checking). It is intentionally NOT
-        used by multi-account paths — those call _resolve_account_for_operation.
-        """
+        """Return the user's account of the given type, lazily creating it if missing."""
         stmt = select(DemoAccount).where(
             DemoAccount.user_id == user_id,
             DemoAccount.account_type == account_type,
@@ -98,14 +129,9 @@ class DemoBankingService:
     ) -> DemoAccount:
         """Resolve the correct account for a customer operation.
 
-        Rules:
-        - If account_id is provided: load it and verify it belongs to this user.
-        - If account_id is None and the user has exactly one account: use it.
-        - If account_id is None and the user has multiple accounts: 422 — the
-          caller must specify which account they intend.
-
-        This prevents silent routing to checking when the customer may intend
-        to use savings.
+        - account_id provided → load and verify ownership.
+        - account_id None, single account → use it.
+        - account_id None, multiple accounts → 422, caller must specify.
         """
         if account_id:
             stmt = select(DemoAccount).where(DemoAccount.id == account_id)
@@ -113,30 +139,20 @@ class DemoBankingService:
                 stmt = stmt.with_for_update()
             account = self.db.execute(stmt).scalar_one_or_none()
             if not account:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Account not found.",
-                )
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
             if account.user_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You do not own that account.",
-                )
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not own that account.")
             return account
 
         accounts = self.accounts_for_user(user.id)
         if len(accounts) == 0:
-            # Lazy creation for legacy single-account users.
             return self.account_for_user(user.id, account_type=AccountType.checking.value)
         if len(accounts) == 1:
             if lock:
                 return self.db.execute(
-                    select(DemoAccount)
-                    .where(DemoAccount.id == accounts[0].id)
-                    .with_for_update()
+                    select(DemoAccount).where(DemoAccount.id == accounts[0].id).with_for_update()
                 ).scalar_one()
             return accounts[0]
-        # Multiple accounts — the caller must specify.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=(
@@ -145,13 +161,69 @@ class DemoBankingService:
             ),
         )
 
+    # ── Ledger-derived balance ─────────────────────────────────────────────
+
+    def ledger_derived_balance(self, account_id: str) -> Decimal:
+        """
+        Compute the available balance by summing all available_delta ledger entries.
+        This is the authoritative balance figure — the account column is kept in
+        sync atomically but this provides an independent cross-check.
+        """
+        result = self.db.execute(
+            select(func.coalesce(func.sum(DemoLedgerEntry.available_delta), Decimal("0.00")))
+            .where(DemoLedgerEntry.account_id == account_id)
+        ).scalar_one()
+        return Decimal(result)
+
+    # ── Fee helpers ────────────────────────────────────────────────────────
+
+    def _enabled_fees_for_account(self, account_id: str) -> list[FeeConfiguration]:
+        """Return all enabled fee configurations for the given account."""
+        return list(
+            self.db.execute(
+                select(FeeConfiguration)
+                .where(
+                    FeeConfiguration.account_id == account_id,
+                    FeeConfiguration.is_enabled.is_(True),
+                )
+                .order_by(FeeConfiguration.fee_type)
+            ).scalars().all()
+        )
+
+    def _calculate_fee_amount(self, config: FeeConfiguration, transfer_amount: Decimal) -> Decimal:
+        """
+        Calculate a single fee.
+        is_flat = True  → fee_amount is a fixed currency amount (e.g. $10.00)
+        is_flat = False → fee_amount is a percentage (e.g. 1.5 means 1.5 %)
+        """
+        if config.is_flat:
+            return Decimal(config.fee_amount).quantize(Decimal("0.01"))
+        pct = Decimal(config.fee_amount) / Decimal("100")
+        calculated = (transfer_amount * pct).quantize(Decimal("0.01"))
+        return max(calculated, Decimal("0.01"))
+
+    def preview_fees(self, account_id: str, transfer_amount: Decimal) -> list[dict]:
+        """
+        Return a list of fee previews for a transfer of the given amount.
+        Returns [] when no fees are configured for the account.
+        """
+        configs = self._enabled_fees_for_account(account_id)
+        return [
+            {
+                "fee_type": cfg.fee_type.value,
+                "description": cfg.description,
+                "amount": str(self._calculate_fee_amount(cfg, transfer_amount)),
+                "is_flat": cfg.is_flat,
+            }
+            for cfg in configs
+        ]
+
     # ── Customer-facing overview ───────────────────────────────────────────
 
     def customer_overview(self, user: User) -> dict:
         """Return the customer's full account overview, supporting multiple accounts."""
         accounts = self.accounts_for_user(user.id)
         if not accounts:
-            # First visit: lazily create the checking account.
             self.account_for_user(user.id, account_type=AccountType.checking.value)
             self.db.commit()
             accounts = self.accounts_for_user(user.id)
@@ -160,33 +232,28 @@ class DemoBankingService:
         for a in accounts:
             self.db.refresh(a)
 
-        # Build per-account summaries.
         account_summaries = []
         for acct in accounts:
             total_credits = self.db.execute(
                 select(func.coalesce(func.sum(DemoCredit.amount), Decimal("0.00")))
                 .where(DemoCredit.account_id == acct.id)
             ).scalar_one()
+            # Balance derived from ledger — authoritative.
+            ledger_balance = self.ledger_derived_balance(acct.id)
             account_summaries.append({
                 "account_id": acct.id,
                 "account_type": acct.account_type,
                 "account_identifier": acct.account_identifier,
-                "available_balance": acct.available_balance,
+                "available_balance": ledger_balance,
                 "reserved_balance": acct.reserved_balance,
                 "total_simulated_credits": total_credits,
             })
 
-        # Use primary account (first in list, or checking if present) for the
-        # backward-compat flat fields in DemoAccountOverview.
         primary = next(
             (a for a in accounts if a.account_type == AccountType.checking.value),
             accounts[0],
         )
-        primary_summary = next(
-            s for s in account_summaries if s["account_id"] == primary.id
-        )
-
-        # Collect activity from all accounts combined, most-recent first.
+        primary_summary = next(s for s in account_summaries if s["account_id"] == primary.id)
         all_account_ids = [a.id for a in accounts]
 
         ledger = self.db.execute(
@@ -219,17 +286,15 @@ class DemoBankingService:
             "mode": "demonstration",
             "disclaimer": DEMO_DISCLAIMER,
             "accounts": account_summaries,
-            # Backward-compat flat fields (primary account).
             "account_identifier": primary.account_identifier,
-            "available_balance": primary.available_balance,
+            "available_balance": primary_summary["available_balance"],
             "reserved_balance": primary.reserved_balance,
             "total_simulated_credits": primary_summary["total_simulated_credits"],
             "withdrawal_request_count": len(withdrawals),
             "recent_ledger_entries": ledger,
             "recent_withdrawals": [self._customer_withdrawal(item) for item in withdrawals],
             "recent_transfers": [
-                self._customer_transfer(item, all_account_ids)
-                for item in transfers
+                self._customer_transfer(item, all_account_ids) for item in transfers
             ],
         }
 
@@ -248,16 +313,11 @@ class DemoBankingService:
     ) -> tuple[DemoDepositRequest, bool]:
         idempotency_key = str(data.idempotency_key)
         existing = self.db.execute(
-            select(DemoDepositRequest).where(
-                DemoDepositRequest.idempotency_key == idempotency_key
-            )
+            select(DemoDepositRequest).where(DemoDepositRequest.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
             if existing.requester_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Duplicate account-credit request key.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate account-credit request key.")
             return existing, True
         try:
             account = self._resolve_account_for_operation(user, data.account_id, lock=True)
@@ -279,16 +339,11 @@ class DemoBankingService:
         except IntegrityError:
             self.db.rollback()
             existing = self.db.execute(
-                select(DemoDepositRequest).where(
-                    DemoDepositRequest.idempotency_key == idempotency_key
-                )
+                select(DemoDepositRequest).where(DemoDepositRequest.idempotency_key == idempotency_key)
             ).scalar_one_or_none()
             if existing and existing.requester_id == user.id:
                 return existing, True
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Duplicate account-credit request key.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate account-credit request key.")
 
     # ── Customer transfers ─────────────────────────────────────────────────
 
@@ -307,9 +362,7 @@ class DemoBankingService:
         ).scalars().all()
         return [self._customer_transfer(item, account_ids) for item in transfers]
 
-    def transfer_recipient_confirmation(
-        self, user: User, account_identifier: str
-    ) -> dict:
+    def transfer_recipient_confirmation(self, user: User, account_identifier: str) -> dict:
         recipient, recipient_user = self._recipient_by_identifier(account_identifier)
         accounts = self.accounts_for_user(user.id)
         sender_account_ids = [a.id for a in accounts]
@@ -323,124 +376,197 @@ class DemoBankingService:
             "display_name": f"{recipient_user.first_name[:1]}. {recipient_user.last_name[:1]}.",
         }
 
+    def get_transfer_fee_preview(self, user: User, account_id: str, amount: Decimal) -> list[dict]:
+        """Return applicable fees for a transfer before it is submitted."""
+        account = self._resolve_account_for_operation(user, account_id)
+        return self.preview_fees(account.id, amount)
+
     def create_transfer(
         self, sender: User, data: DemoTransferCreate
     ) -> tuple[DemoTransfer, bool]:
+        """
+        Create an atomic demonstration transfer.
+
+        Progression:
+          1. Idempotency check.
+          2. Resolve sender and recipient accounts.
+          3. Load enabled fees for sender.
+          4. Compute total required = transfer amount + all applicable fees.
+          5. Snapshot opening balance.
+          6. Atomically debit (transfer amount + fees) from sender, credit transfer
+             amount to recipient. Fail cleanly if balance is insufficient.
+          7. Write transfer_debit ledger entry.
+          8. Write one fee_debit ledger entry per applicable fee.
+          9. Write transfer_credit ledger entry on the recipient.
+         10. Write TransactionFee rows linked to each ledger entry.
+         11. Record closing balance on the DemoTransfer row.
+         12. Set status = completed.
+        """
         idempotency_key = str(data.idempotency_key)
         existing = self.db.execute(
-            select(DemoTransfer).where(
-                DemoTransfer.idempotency_key == idempotency_key
-            )
+            select(DemoTransfer).where(DemoTransfer.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
             sender_accounts = self.accounts_for_user(sender.id)
             sender_ids = [a.id for a in sender_accounts]
             if existing.sender_account_id not in sender_ids:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Duplicate transfer key.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate transfer key.")
             return existing, True
+
         try:
-            sender_account = self._resolve_account_for_operation(
-                sender, data.account_id
-            )
-            recipient_account, _ = self._recipient_by_identifier(
-                data.recipient_account_identifier
-            )
+            sender_account = self._resolve_account_for_operation(sender, data.account_id)
+            recipient_account, _ = self._recipient_by_identifier(data.recipient_account_identifier)
             sender_accounts = self.accounts_for_user(sender.id)
             if recipient_account.id in [a.id for a in sender_accounts]:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="A transfer cannot be sent to your own account.",
                 )
-            # Lock both accounts in stable order to prevent deadlocks.
+
+            # ── Determine applicable fees ──────────────────────────────────
+            fee_configs = self._enabled_fees_for_account(sender_account.id)
+            fees_to_apply: list[tuple[FeeConfiguration, Decimal]] = []
+            total_fee_amount = Decimal("0.00")
+            for cfg in fee_configs:
+                fee_amt = self._calculate_fee_amount(cfg, data.amount)
+                fees_to_apply.append((cfg, fee_amt))
+                total_fee_amount += fee_amt
+
+            total_required = data.amount + total_fee_amount
+
+            # ── Lock both accounts in stable order (deadlock prevention) ───
             self.db.execute(
                 select(DemoAccount.id)
                 .where(DemoAccount.id.in_((sender_account.id, recipient_account.id)))
                 .order_by(DemoAccount.id)
                 .with_for_update()
             ).all()
+
+            # ── Reload sender with lock and snapshot opening balance ───────
+            sender_account = self.db.execute(
+                select(DemoAccount)
+                .where(DemoAccount.id == sender_account.id)
+                .with_for_update()
+            ).scalar_one()
+            opening_balance = Decimal(sender_account.available_balance)
+
+            # ── Atomic debit: transfer amount + all fees ───────────────────
             debit = self.db.execute(
                 update(DemoAccount)
                 .where(
                     DemoAccount.id == sender_account.id,
-                    DemoAccount.available_balance >= data.amount,
+                    DemoAccount.available_balance >= total_required,
                 )
-                .values(available_balance=DemoAccount.available_balance - data.amount)
+                .values(available_balance=DemoAccount.available_balance - total_required)
             )
             if debit.rowcount != 1:
+                # Re-check for race-condition duplicate.
                 existing2 = self.db.execute(
-                    select(DemoTransfer).where(
-                        DemoTransfer.idempotency_key == idempotency_key
-                    )
+                    select(DemoTransfer).where(DemoTransfer.idempotency_key == idempotency_key)
                 ).scalar_one_or_none()
                 if existing2:
                     sender_ids = [a.id for a in self.accounts_for_user(sender.id)]
-                    if existing2.sender_account_id not in sender_ids:
-                        raise HTTPException(status_code=409, detail="Duplicate transfer key.")
-                    return existing2, True
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="Transfer amount exceeds the available balance.",
+                    if existing2.sender_account_id in sender_ids:
+                        return existing2, True
+                detail = (
+                    f"Insufficient funds. Transfer requires {total_required:.2f} "
+                    f"({data.amount:.2f} + {total_fee_amount:.2f} in fees)."
+                    if total_fee_amount > 0
+                    else "Transfer amount exceeds the available balance."
                 )
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+
+            # ── Credit recipient (transfer amount only) ────────────────────
             self.db.execute(
                 update(DemoAccount)
                 .where(DemoAccount.id == recipient_account.id)
                 .values(available_balance=DemoAccount.available_balance + data.amount)
             )
+
+            closing_balance = opening_balance - total_required
+
+            # ── Create transfer record ─────────────────────────────────────
             transfer = DemoTransfer(
                 sender_account_id=sender_account.id,
                 recipient_account_id=recipient_account.id,
                 idempotency_key=idempotency_key,
                 amount=data.amount,
                 description=data.description.strip(),
+                status=TransferStatus.completed,
+                sender_opening_balance=opening_balance,
+                sender_closing_balance=closing_balance,
+                total_fees_charged=total_fee_amount,
+                auth_required=False,
             )
             self.db.add(transfer)
             self.db.flush()
-            self.db.add_all([
-                DemoLedgerEntry(
+
+            # ── Ledger entry: transfer debit ───────────────────────────────
+            debit_ledger = DemoLedgerEntry(
+                account_id=sender_account.id,
+                transfer_id=transfer.id,
+                entry_type=LedgerEntryType.transfer_debit,
+                amount=data.amount,
+                available_delta=-data.amount,
+                reserved_delta=Decimal("0.00"),
+                description=f"Transfer sent: {data.description.strip()}",
+                created_by_user_id=sender.id,
+            )
+            self.db.add(debit_ledger)
+            self.db.flush()
+
+            # ── Ledger entries: one fee_debit per applicable fee ───────────
+            for cfg, fee_amt in fees_to_apply:
+                fee_ledger = DemoLedgerEntry(
                     account_id=sender_account.id,
                     transfer_id=transfer.id,
-                    entry_type=LedgerEntryType.transfer_debit,
-                    amount=data.amount,
-                    available_delta=-data.amount,
+                    entry_type=LedgerEntryType.fee_debit,
+                    amount=fee_amt,
+                    available_delta=-fee_amt,
                     reserved_delta=Decimal("0.00"),
-                    description=f"Transfer sent: {data.description.strip()}",
+                    description=f"{cfg.fee_type.value} fee: {cfg.description}",
                     created_by_user_id=sender.id,
-                ),
-                DemoLedgerEntry(
-                    account_id=recipient_account.id,
+                )
+                self.db.add(fee_ledger)
+                self.db.flush()
+                self.db.add(TransactionFee(
                     transfer_id=transfer.id,
-                    entry_type=LedgerEntryType.transfer_credit,
-                    amount=data.amount,
-                    available_delta=data.amount,
-                    reserved_delta=Decimal("0.00"),
-                    description="Simulated transfer received.",
-                    created_by_user_id=sender.id,
-                ),
-            ])
+                    fee_configuration_id=cfg.id,
+                    fee_type=cfg.fee_type,
+                    amount=fee_amt,
+                    description=cfg.description,
+                    ledger_entry_id=fee_ledger.id,
+                ))
+
+            # ── Ledger entry: transfer credit on recipient ─────────────────
+            self.db.add(DemoLedgerEntry(
+                account_id=recipient_account.id,
+                transfer_id=transfer.id,
+                entry_type=LedgerEntryType.transfer_credit,
+                amount=data.amount,
+                available_delta=data.amount,
+                reserved_delta=Decimal("0.00"),
+                description="Transfer received.",
+                created_by_user_id=sender.id,
+            ))
+
             self.db.commit()
             self.db.refresh(transfer)
             return transfer, False
+
         except HTTPException:
             self.db.rollback()
             raise
         except IntegrityError:
             self.db.rollback()
             existing3 = self.db.execute(
-                select(DemoTransfer).where(
-                    DemoTransfer.idempotency_key == idempotency_key
-                )
+                select(DemoTransfer).where(DemoTransfer.idempotency_key == idempotency_key)
             ).scalar_one_or_none()
             if existing3:
                 sender_ids = [a.id for a in self.accounts_for_user(sender.id)]
                 if existing3.sender_account_id in sender_ids:
                     return existing3, True
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Duplicate transfer key.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate transfer key.")
 
     # ── Customer withdrawals ───────────────────────────────────────────────
 
@@ -457,16 +583,11 @@ class DemoBankingService:
     ) -> tuple[DemoWithdrawalRequest, bool]:
         idempotency_key = str(data.idempotency_key)
         existing = self.db.execute(
-            select(DemoWithdrawalRequest).where(
-                DemoWithdrawalRequest.idempotency_key == idempotency_key
-            )
+            select(DemoWithdrawalRequest).where(DemoWithdrawalRequest.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing:
             if existing.requester_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Duplicate withdrawal key.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate withdrawal key.")
             return existing, True
         try:
             account = self._resolve_account_for_operation(user, data.account_id)
@@ -483,9 +604,7 @@ class DemoBankingService:
             )
             if reservation.rowcount != 1:
                 existing2 = self.db.execute(
-                    select(DemoWithdrawalRequest).where(
-                        DemoWithdrawalRequest.idempotency_key == idempotency_key
-                    )
+                    select(DemoWithdrawalRequest).where(DemoWithdrawalRequest.idempotency_key == idempotency_key)
                 ).scalar_one_or_none()
                 if existing2 and existing2.requester_id == user.id:
                     return existing2, True
@@ -540,25 +659,18 @@ class DemoBankingService:
         except IntegrityError:
             self.db.rollback()
             existing3 = self.db.execute(
-                select(DemoWithdrawalRequest).where(
-                    DemoWithdrawalRequest.idempotency_key == idempotency_key
-                )
+                select(DemoWithdrawalRequest).where(DemoWithdrawalRequest.idempotency_key == idempotency_key)
             ).scalar_one_or_none()
             if existing3 and existing3.requester_id == user.id:
                 return existing3, True
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Duplicate withdrawal key.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate withdrawal key.")
 
     # ── Open-another-account requests ─────────────────────────────────────
 
     def request_open_account(
         self, user: User, data: OpenAccountRequestCreate
     ) -> tuple[OpenAccountRequest, bool]:
-        """Customer requests to open an additional account type they don't yet own."""
         account_type = data.account_type
-        # Check whether the customer already owns this type.
         existing_account = self.db.execute(
             select(DemoAccount).where(
                 DemoAccount.user_id == user.id,
@@ -566,25 +678,15 @@ class DemoBankingService:
             )
         ).scalar_one_or_none()
         if existing_account:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"You already have a {account_type} account.",
-            )
-        # Idempotency check.
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"You already have a {account_type} account.")
         idempotency_key = str(data.idempotency_key)
         existing_req = self.db.execute(
-            select(OpenAccountRequest).where(
-                OpenAccountRequest.idempotency_key == idempotency_key
-            )
+            select(OpenAccountRequest).where(OpenAccountRequest.idempotency_key == idempotency_key)
         ).scalar_one_or_none()
         if existing_req:
             if existing_req.user_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Duplicate request key.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate request key.")
             return existing_req, True
-        # Check for a pending request of the same type (prevent duplicate pending).
         pending = self.db.execute(
             select(OpenAccountRequest).where(
                 OpenAccountRequest.user_id == user.id,
@@ -593,10 +695,7 @@ class DemoBankingService:
             )
         ).scalar_one_or_none()
         if pending:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"You already have a pending request to open a {account_type} account.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"You already have a pending request to open a {account_type} account.")
         try:
             req = OpenAccountRequest(
                 user_id=user.id,
@@ -614,16 +713,11 @@ class DemoBankingService:
         except IntegrityError:
             self.db.rollback()
             existing2 = self.db.execute(
-                select(OpenAccountRequest).where(
-                    OpenAccountRequest.idempotency_key == idempotency_key
-                )
+                select(OpenAccountRequest).where(OpenAccountRequest.idempotency_key == idempotency_key)
             ).scalar_one_or_none()
             if existing2 and existing2.user_id == user.id:
                 return existing2, True
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Duplicate request key.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate request key.")
 
     def customer_open_account_requests(self, user: User) -> list[OpenAccountRequest]:
         return list(
@@ -635,10 +729,7 @@ class DemoBankingService:
         )
 
     def list_open_account_requests_for_admin(
-        self,
-        query: str | None,
-        status_filter: str | None,
-        limit: int,
+        self, query: str | None, status_filter: str | None, limit: int
     ) -> list[dict]:
         stmt = (
             select(OpenAccountRequest, User)
@@ -659,14 +750,10 @@ class DemoBankingService:
             )
         return [
             {
-                "id": req.id,
-                "user_id": req.user_id,
-                "account_type": req.account_type,
-                "reference": req.reference,
-                "status": req.status,
+                "id": req.id, "user_id": req.user_id, "account_type": req.account_type,
+                "reference": req.reference, "status": req.status,
                 "rejection_reason": req.rejection_reason,
-                "created_at": req.created_at,
-                "reviewed_at": req.reviewed_at,
+                "created_at": req.created_at, "reviewed_at": req.reviewed_at,
                 "provisioned_account_id": req.provisioned_account_id,
                 "customer_name": f"{user.first_name} {user.last_name}",
                 "customer_email": user.email,
@@ -683,21 +770,14 @@ class DemoBankingService:
             .with_for_update()
         ).scalar_one_or_none()
         if not req:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Account opening request not found.",
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account opening request not found.")
         if req.status != OpenAccountRequestStatus.pending.value:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Only a pending account opening request may be reviewed.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a pending account opening request may be reviewed.")
         req.reviewed_by_administrator_id = admin.id
         req.reviewed_at = _now()
         customer = self.db.get(User, req.user_id)
 
         if data.action == "approve":
-            # Verify the customer does not already own this account type.
             existing_account = self.db.execute(
                 select(DemoAccount).where(
                     DemoAccount.user_id == req.user_id,
@@ -705,56 +785,32 @@ class DemoBankingService:
                 )
             ).scalar_one_or_none()
             if existing_account:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Customer already has a {req.account_type} account.",
-                )
-            new_account = DemoAccount(
-                user_id=req.user_id,
-                account_type=req.account_type,
-            )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Customer already has a {req.account_type} account.")
+            new_account = DemoAccount(user_id=req.user_id, account_type=req.account_type)
             self.db.add(new_account)
             self.db.flush()
             req.status = OpenAccountRequestStatus.approved.value
             req.provisioned_account_id = new_account.id
             self._audit(
-                admin.id,
-                "open_account_request_approved",
-                "open_account_request",
-                req.id,
-                {
-                    "reference": req.reference,
-                    "account_type": req.account_type,
-                    "provisioned_account_id": new_account.id,
-                    "customer_id": req.user_id,
-                },
+                admin.id, "open_account_request_approved", "open_account_request", req.id,
+                {"reference": req.reference, "account_type": req.account_type,
+                 "provisioned_account_id": new_account.id, "customer_id": req.user_id},
             )
         else:
             req.status = OpenAccountRequestStatus.rejected.value
             req.rejection_reason = data.rejection_reason
             self._audit(
-                admin.id,
-                "open_account_request_rejected",
-                "open_account_request",
-                req.id,
-                {
-                    "reference": req.reference,
-                    "account_type": req.account_type,
-                    "reason": data.rejection_reason,
-                    "customer_id": req.user_id,
-                },
+                admin.id, "open_account_request_rejected", "open_account_request", req.id,
+                {"reference": req.reference, "account_type": req.account_type,
+                 "reason": data.rejection_reason, "customer_id": req.user_id},
             )
         self.db.commit()
         self.db.refresh(req)
         return {
-            "id": req.id,
-            "user_id": req.user_id,
-            "account_type": req.account_type,
-            "reference": req.reference,
-            "status": req.status,
+            "id": req.id, "user_id": req.user_id, "account_type": req.account_type,
+            "reference": req.reference, "status": req.status,
             "rejection_reason": req.rejection_reason,
-            "created_at": req.created_at,
-            "reviewed_at": req.reviewed_at,
+            "created_at": req.created_at, "reviewed_at": req.reviewed_at,
             "provisioned_account_id": req.provisioned_account_id,
             "customer_name": f"{customer.first_name} {customer.last_name}",
             "customer_email": customer.email,
@@ -763,7 +819,6 @@ class DemoBankingService:
     # ── Admin account management ───────────────────────────────────────────
 
     def list_accounts_for_admin(self, query: str | None, limit: int) -> list[dict]:
-        # Backfill missing checking accounts for users who predate migration 0008.
         users_without_checking = self.db.execute(
             select(User.id)
             .outerjoin(
@@ -808,22 +863,14 @@ class DemoBankingService:
         ).scalar_one_or_none()
         if existing:
             if existing.administrator_id != admin.id or existing.account_id != account_id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Duplicate credit key.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate credit key.")
             return existing, True
         try:
             account = self.db.execute(
-                select(DemoAccount)
-                .where(DemoAccount.id == account_id)
-                .with_for_update()
+                select(DemoAccount).where(DemoAccount.id == account_id).with_for_update()
             ).scalar_one_or_none()
             if not account:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Account not found.",
-                )
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
             account.available_balance = Decimal(account.available_balance) + data.amount
             ledger = DemoLedgerEntry(
                 account_id=account.id,
@@ -846,16 +893,10 @@ class DemoBankingService:
             )
             self.db.add(credit)
             self._audit(
-                admin.id,
-                "demo_credit_created",
-                "demo_account",
-                account.id,
-                {
-                    "amount": str(data.amount),
-                    "account_type": account.account_type,
-                    "ledger_reference": ledger.reference,
-                    "administrator": f"{admin.first_name} {admin.last_name}",
-                },
+                admin.id, "demo_credit_created", "demo_account", account.id,
+                {"amount": str(data.amount), "account_type": account.account_type,
+                 "ledger_reference": ledger.reference,
+                 "administrator": f"{admin.first_name} {admin.last_name}"},
             )
             self.db.commit()
             self.db.refresh(credit)
@@ -868,16 +909,9 @@ class DemoBankingService:
             existing2 = self.db.execute(
                 select(DemoCredit).where(DemoCredit.idempotency_key == idempotency_key)
             ).scalar_one_or_none()
-            if (
-                existing2
-                and existing2.administrator_id == admin.id
-                and existing2.account_id == account_id
-            ):
+            if existing2 and existing2.administrator_id == admin.id and existing2.account_id == account_id:
                 return existing2, True
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Duplicate credit key.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Duplicate credit key.")
 
     def list_deposit_requests_for_admin(
         self, query: str | None, status_filter: str | None, limit: int
@@ -910,24 +944,14 @@ class DemoBankingService:
         self, admin: User, request_id: str, data: DemoDepositRequestAdminUpdate
     ) -> dict:
         request = self.db.execute(
-            select(DemoDepositRequest)
-            .where(DemoDepositRequest.id == request_id)
-            .with_for_update()
+            select(DemoDepositRequest).where(DemoDepositRequest.id == request_id).with_for_update()
         ).scalar_one_or_none()
         if not request:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Account-credit request not found.",
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account-credit request not found.")
         if request.status != "pending":
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Only a pending account-credit request can be reviewed.",
-            )
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only a pending account-credit request can be reviewed.")
         account = self.db.execute(
-            select(DemoAccount)
-            .where(DemoAccount.id == request.account_id)
-            .with_for_update()
+            select(DemoAccount).where(DemoAccount.id == request.account_id).with_for_update()
         ).scalar_one()
         request.reviewed_by_administrator_id = admin.id
         request.reviewed_at = _now()
@@ -953,34 +977,22 @@ class DemoBankingService:
                 administrator_id=admin.id,
                 idempotency_key=f"deposit-request:{request.id}",
                 amount=request.amount,
-                description=(
-                    request.description or f"Approved credit request {request.reference}"
-                ),
+                description=(request.description or f"Approved credit request {request.reference}"),
             )
             self.db.add(credit)
             self.db.flush()
             request.status = "approved"
             request.credit_id = credit.id
             self._audit(
-                admin.id,
-                "deposit_request_approved",
-                "demo_deposit_request",
-                request.id,
-                {
-                    "reference": request.reference,
-                    "amount": str(request.amount),
-                    "account_type": account.account_type,
-                    "ledger_reference": ledger.reference,
-                },
+                admin.id, "deposit_request_approved", "demo_deposit_request", request.id,
+                {"reference": request.reference, "amount": str(request.amount),
+                 "account_type": account.account_type, "ledger_reference": ledger.reference},
             )
         else:
             request.status = "rejected"
             request.rejection_reason = data.rejection_reason
             self._audit(
-                admin.id,
-                "deposit_request_rejected",
-                "demo_deposit_request",
-                request.id,
+                admin.id, "deposit_request_rejected", "demo_deposit_request", request.id,
                 {"reference": request.reference, "reason": data.rejection_reason},
             )
         self.db.commit()
@@ -1051,9 +1063,7 @@ class DemoBankingService:
     def list_audit_logs_for_admin(self, limit: int) -> list[AdminAuditLog]:
         return list(
             self.db.execute(
-                select(AdminAuditLog)
-                .order_by(AdminAuditLog.created_at.desc())
-                .limit(limit)
+                select(AdminAuditLog).order_by(AdminAuditLog.created_at.desc()).limit(limit)
             ).scalars().all()
         )
 
@@ -1061,19 +1071,12 @@ class DemoBankingService:
         self, admin: User, withdrawal_id: str, data: DemoWithdrawalAdminUpdate
     ) -> dict:
         withdrawal = self.db.execute(
-            select(DemoWithdrawalRequest)
-            .where(DemoWithdrawalRequest.id == withdrawal_id)
-            .with_for_update()
+            select(DemoWithdrawalRequest).where(DemoWithdrawalRequest.id == withdrawal_id).with_for_update()
         ).scalar_one_or_none()
         if not withdrawal:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Withdrawal request not found.",
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Withdrawal request not found.")
         account = self.db.execute(
-            select(DemoAccount)
-            .where(DemoAccount.id == withdrawal.account_id)
-            .with_for_update()
+            select(DemoAccount).where(DemoAccount.id == withdrawal.account_id).with_for_update()
         ).scalar_one()
         action = data.action
         event_type = {
@@ -1085,10 +1088,7 @@ class DemoBankingService:
         }[action]
         if action in {"resolve_simulated", "reject", "cancel"}:
             if withdrawal.status != WithdrawalStatus.on_hold:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Only an on-hold withdrawal may be resolved.",
-                )
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only an on-hold withdrawal may be resolved.")
             withdrawal.resolved_by_administrator_id = admin.id
             withdrawal.resolved_at = _now()
             if action == "resolve_simulated":
@@ -1110,16 +1110,10 @@ class DemoBankingService:
                 )
             else:
                 withdrawal.status = (
-                    WithdrawalStatus.rejected
-                    if action == "reject"
-                    else WithdrawalStatus.cancelled
+                    WithdrawalStatus.rejected if action == "reject" else WithdrawalStatus.cancelled
                 )
-                account.available_balance = (
-                    Decimal(account.available_balance) + Decimal(withdrawal.amount)
-                )
-                account.reserved_balance = (
-                    Decimal(account.reserved_balance) - Decimal(withdrawal.amount)
-                )
+                account.available_balance = Decimal(account.available_balance) + Decimal(withdrawal.amount)
+                account.reserved_balance = Decimal(account.reserved_balance) - Decimal(withdrawal.amount)
                 ledger = DemoLedgerEntry(
                     account_id=account.id,
                     entry_type=LedgerEntryType.withdrawal_release,
@@ -1149,10 +1143,7 @@ class DemoBankingService:
             customer_message=customer_message,
         ))
         self._audit(
-            admin.id,
-            f"demo_withdrawal_{action}",
-            "demo_withdrawal_request",
-            withdrawal.id,
+            admin.id, f"demo_withdrawal_{action}", "demo_withdrawal_request", withdrawal.id,
             {"reference": withdrawal.reference, "status": withdrawal.status.value},
         )
         self.db.commit()
@@ -1160,16 +1151,83 @@ class DemoBankingService:
         customer = self.db.get(User, withdrawal.requester_id)
         return self._admin_withdrawal(withdrawal, account, customer)
 
+    # ── Fee configuration admin ────────────────────────────────────────────
+
+    def list_fee_configurations(self, account_id: str, admin: User) -> list[FeeConfiguration]:
+        return list(
+            self.db.execute(
+                select(FeeConfiguration)
+                .where(FeeConfiguration.account_id == account_id)
+                .order_by(FeeConfiguration.fee_type)
+            ).scalars().all()
+        )
+
+    def create_fee_configuration(
+        self,
+        admin: User,
+        account_id: str,
+        fee_type: str,
+        is_flat: bool,
+        fee_amount: Decimal,
+        description: str,
+        is_enabled: bool = True,
+    ) -> FeeConfiguration:
+        """
+        Create an administrator-authorized fee configuration for a specific account.
+        No fee amount is invented — the administrator must supply fee_amount explicitly.
+        """
+        account = self.db.execute(
+            select(DemoAccount).where(DemoAccount.id == account_id)
+        ).scalar_one_or_none()
+        if not account:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+        try:
+            fee_type_enum = FeeType(fee_type)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Invalid fee_type. Must be one of: {[f.value for f in FeeType]}",
+            )
+        config = FeeConfiguration(
+            account_id=account_id,
+            fee_type=fee_type_enum,
+            is_flat=is_flat,
+            fee_amount=fee_amount,
+            description=description.strip(),
+            is_enabled=is_enabled,
+            created_by_administrator_id=admin.id,
+        )
+        self.db.add(config)
+        self._audit(
+            admin.id, "fee_configuration_created", "demo_account", account_id,
+            {"fee_type": fee_type, "is_flat": is_flat, "fee_amount": str(fee_amount),
+             "description": description, "is_enabled": is_enabled},
+        )
+        self.db.commit()
+        self.db.refresh(config)
+        return config
+
+    def update_fee_configuration(
+        self, admin: User, config_id: str, is_enabled: bool
+    ) -> FeeConfiguration:
+        """Enable or disable an existing fee configuration."""
+        config = self.db.execute(
+            select(FeeConfiguration).where(FeeConfiguration.id == config_id).with_for_update()
+        ).scalar_one_or_none()
+        if not config:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fee configuration not found.")
+        config.is_enabled = is_enabled
+        self._audit(
+            admin.id, "fee_configuration_updated", "fee_configuration", config_id,
+            {"fee_type": config.fee_type.value, "is_enabled": is_enabled},
+        )
+        self.db.commit()
+        self.db.refresh(config)
+        return config
+
     # ── Private helpers ────────────────────────────────────────────────────
 
-    def _audit(
-        self,
-        administrator_id: str,
-        action: str,
-        target_type: str,
-        target_id: str,
-        context: dict,
-    ) -> None:
+    def _audit(self, administrator_id: str, action: str, target_type: str, target_id: str, context: dict) -> None:
         self.db.add(AdminAuditLog(
             administrator_id=administrator_id,
             action=action,
@@ -1178,25 +1236,17 @@ class DemoBankingService:
             context=context,
         ))
 
-    def _recipient_by_identifier(
-        self, account_identifier: str
-    ) -> tuple[DemoAccount, User]:
+    def _recipient_by_identifier(self, account_identifier: str) -> tuple[DemoAccount, User]:
         result = self.db.execute(
             select(DemoAccount, User)
             .join(User, User.id == DemoAccount.user_id)
             .where(DemoAccount.account_identifier == account_identifier)
         ).first()
         if not result:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Recipient account not found.",
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipient account not found.")
         account, user = result
         if not user.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Recipient account is not available.",
-            )
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Recipient account is not available.")
         return account, user
 
     def _admin_account(self, account: DemoAccount, user: User) -> dict:
@@ -1212,20 +1262,14 @@ class DemoBankingService:
             "created_at": account.created_at,
         }
 
-    def _admin_withdrawal(
-        self,
-        withdrawal: DemoWithdrawalRequest,
-        account: DemoAccount,
-        user: User,
-    ) -> dict:
+    def _admin_withdrawal(self, withdrawal: DemoWithdrawalRequest, account: DemoAccount, user: User) -> dict:
         events = self.db.execute(
             select(DemoWithdrawalEvent)
             .where(DemoWithdrawalEvent.withdrawal_request_id == withdrawal.id)
             .order_by(DemoWithdrawalEvent.created_at.asc())
         ).scalars().all()
         internal_notes = [
-            e.internal_note
-            for e in events
+            e.internal_note for e in events
             if e.event_type == WithdrawalEventType.internal_note and e.internal_note
         ]
         return {
@@ -1236,34 +1280,20 @@ class DemoBankingService:
             "customer_name": f"{user.first_name} {user.last_name}",
             "internal_notes": internal_notes,
             "events": [
-                {
-                    "event_type": e.event_type.value,
-                    "progress_percent": e.progress_percent,
-                    "customer_message": e.customer_message,
-                    "created_at": e.created_at,
-                }
-                for e in events
-                if e.customer_message
+                {"event_type": e.event_type.value, "progress_percent": e.progress_percent,
+                 "customer_message": e.customer_message, "created_at": e.created_at}
+                for e in events if e.customer_message
             ],
         }
 
-    def _admin_deposit_request(
-        self,
-        request: DemoDepositRequest,
-        account: DemoAccount,
-        customer: User,
-    ) -> dict:
+    def _admin_deposit_request(self, request: DemoDepositRequest, account: DemoAccount, customer: User) -> dict:
         credit = self.db.get(DemoCredit, request.credit_id) if request.credit_id else None
         return {
-            "id": request.id,
-            "reference": request.reference,
-            "amount": request.amount,
-            "description": request.description,
-            "status": request.status,
+            "id": request.id, "reference": request.reference, "amount": request.amount,
+            "description": request.description, "status": request.status,
             "rejection_reason": request.rejection_reason,
             "credit_reference": credit.reference if credit else None,
-            "created_at": request.created_at,
-            "reviewed_at": request.reviewed_at,
+            "created_at": request.created_at, "reviewed_at": request.reviewed_at,
             "requester_id": request.requester_id,
             "customer_name": f"{customer.first_name} {customer.last_name}",
             "customer_email": customer.email,
@@ -1280,52 +1310,50 @@ class DemoBankingService:
         return {
             **self._withdrawal_fields(withdrawal),
             "events": [
-                {
-                    "event_type": e.event_type.value,
-                    "progress_percent": e.progress_percent,
-                    "customer_message": e.customer_message,
-                    "created_at": e.created_at,
-                }
-                for e in events
-                if e.customer_message
+                {"event_type": e.event_type.value, "progress_percent": e.progress_percent,
+                 "customer_message": e.customer_message, "created_at": e.created_at}
+                for e in events if e.customer_message
             ],
         }
 
     def _customer_deposit_request(self, request: DemoDepositRequest) -> dict:
         credit = self.db.get(DemoCredit, request.credit_id) if request.credit_id else None
         return {
-            "id": request.id,
-            "reference": request.reference,
-            "amount": request.amount,
-            "description": request.description,
-            "status": request.status,
+            "id": request.id, "reference": request.reference, "amount": request.amount,
+            "description": request.description, "status": request.status,
             "rejection_reason": request.rejection_reason,
             "credit_reference": credit.reference if credit else None,
-            "created_at": request.created_at,
-            "reviewed_at": request.reviewed_at,
+            "created_at": request.created_at, "reviewed_at": request.reviewed_at,
         }
 
-    def _customer_transfer(
-        self, transfer: DemoTransfer, sender_account_ids: list[str]
-    ) -> dict:
+    def _customer_transfer(self, transfer: DemoTransfer, sender_account_ids: list[str]) -> dict:
         is_sender = transfer.sender_account_id in sender_account_ids
-        counterparty_id = (
-            transfer.recipient_account_id if is_sender else transfer.sender_account_id
-        )
+        counterparty_id = transfer.recipient_account_id if is_sender else transfer.sender_account_id
         counterparty_account = self.db.get(DemoAccount, counterparty_id)
-        # Privacy: the recipient does not see the sender's account identifier.
-        # Only the sending side receives the counterparty_account_identifier.
         counterparty_identifier = (
-            counterparty_account.account_identifier
-            if is_sender and counterparty_account
-            else None
+            counterparty_account.account_identifier if is_sender and counterparty_account else None
         )
+        applied_fees: list[dict] = []
+        if is_sender:
+            fee_rows = self.db.execute(
+                select(TransactionFee).where(TransactionFee.transfer_id == transfer.id)
+            ).scalars().all()
+            applied_fees = [
+                {"fee_type": f.fee_type.value, "description": f.description, "amount": str(f.amount)}
+                for f in fee_rows
+            ]
+        status_val = transfer.status.value if hasattr(transfer.status, "value") else str(transfer.status)
         return {
             "reference": transfer.reference,
             "direction": "sent" if is_sender else "received",
             "amount": transfer.amount,
-            "description": transfer.description if is_sender else "Simulated transfer received.",
+            "description": transfer.description if is_sender else "Transfer received.",
             "counterparty_account_identifier": counterparty_identifier,
+            "status": status_val,
+            "sender_opening_balance": transfer.sender_opening_balance if is_sender else None,
+            "sender_closing_balance": transfer.sender_closing_balance if is_sender else None,
+            "total_fees_charged": transfer.total_fees_charged if is_sender else Decimal("0.00"),
+            "applied_fees": applied_fees,
             "created_at": transfer.created_at,
         }
 

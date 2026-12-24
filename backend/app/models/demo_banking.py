@@ -35,9 +35,19 @@ class LedgerEntryType(str, enum.Enum):
     admin_credit = "admin_credit"
     transfer_debit = "transfer_debit"
     transfer_credit = "transfer_credit"
+    fee_debit = "fee_debit"
     withdrawal_reservation = "withdrawal_reservation"
     withdrawal_release = "withdrawal_release"
     withdrawal_simulated_completion = "withdrawal_simulated_completion"
+
+
+class TransferStatus(str, enum.Enum):
+    """Lifecycle stages for a demonstration transfer."""
+    pending = "pending"           # created, auth code required (if applicable)
+    processing = "processing"     # auth verified, being applied to ledger
+    completed = "completed"       # all ledger entries committed
+    failed = "failed"             # insufficient funds or auth failure
+    cancelled = "cancelled"       # voided before completion
 
 
 class WithdrawalStatus(str, enum.Enum):
@@ -61,6 +71,33 @@ class DepositRequestStatus(str, enum.Enum):
     pending = "pending"
     approved = "approved"
     rejected = "rejected"
+
+
+class FeeType(str, enum.Enum):
+    """
+    Permitted fee categories.  Each must be explicitly enabled by an
+    administrator before it can be applied to any transaction.
+
+    COT  — Cost of Transfer   : flat or percentage charge applied when a
+                                transfer is executed.
+    TAX  — Tax                : applicable withholding or transaction tax.
+    IMF  — IMF Charge         : international monetary facilitation levy.
+    DEM  — Demurrage          : holding/delay charge on reserved funds.
+    ATC  — Authentication     : cost associated with the auth-code step.
+
+    None of these percentages or amounts are invented here; they are only
+    applied when an administrator has explicitly created an enabled
+    FeeConfiguration row for the account.
+    """
+    COT = "COT"
+    TAX = "TAX"
+    IMF = "IMF"
+    DEM = "DEM"
+    ATC = "ATC"
+
+
+class AuthCodePurpose(str, enum.Enum):
+    transfer_auth = "transfer_auth"
 
 
 class DemoAccount(Base):
@@ -106,6 +143,13 @@ class DemoTransfer(Base):
 
     The transfer is entirely local simulation data.  Its two associated ledger
     entries are the source of truth for the debit and credit effects.
+
+    status          : TransferStatus lifecycle (pending → processing → completed/failed/cancelled)
+    sender_opening_balance   : balance before debit (snapshot at time of execution)
+    sender_closing_balance   : balance after debit + all fees
+    total_fees_charged       : sum of all TransactionFee rows for this transfer
+    auth_required   : True when an auth code was required for this transfer
+    auth_verified_at: timestamp when the auth code was successfully verified
     """
     __tablename__ = "demo_transfers"
     __table_args__ = (
@@ -120,7 +164,18 @@ class DemoTransfer(Base):
     idempotency_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
+    # Transaction progression
+    status: Mapped[TransferStatus] = mapped_column(SAEnum(TransferStatus), nullable=False, default=TransferStatus.pending, index=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Balance snapshot — recorded atomically when the transfer completes
+    sender_opening_balance: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    sender_closing_balance: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    total_fees_charged: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0.00"))
+    # Authentication
+    auth_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auth_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 
 
 class DemoCredit(Base):
@@ -214,6 +269,107 @@ class OpenAccountRequestStatus(str, enum.Enum):
     pending = "pending"
     approved = "approved"
     rejected = "rejected"
+
+
+# ── Fee configuration ──────────────────────────────────────────────────────────
+
+class FeeConfiguration(Base):
+    """
+    Administrator-defined fee rule for a specific account.
+
+    A fee is only applied when:
+      - is_enabled is True
+      - the matching FeeType is referenced in a transfer's fee list
+
+    Amounts and percentages are stored exactly as entered by the administrator;
+    this model does NOT invent or default any value.
+
+    fee_type        : one of the FeeType enum values
+    is_flat         : True → fee_amount is a fixed currency amount
+                      False → fee_amount is a percentage (e.g. 1.5 = 1.5 %)
+    fee_amount      : must be > 0 and explicitly set by admin
+    description     : human-readable label disclosed to the account holder
+    is_enabled      : False means this fee config exists but is currently inactive
+    """
+    __tablename__ = "fee_configurations"
+    __table_args__ = (
+        CheckConstraint("fee_amount > 0", name="ck_fee_configurations_amount_positive"),
+        CheckConstraint(
+            "fee_type IN ('COT','TAX','IMF','DEM','ATC')",
+            name="ck_fee_configurations_type",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("demo_accounts.id", ondelete="CASCADE"), index=True, nullable=False)
+    fee_type: Mapped[FeeType] = mapped_column(SAEnum(FeeType), nullable=False, index=True)
+    is_flat: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    fee_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    description: Mapped[str] = mapped_column(String(300), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    created_by_administrator_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class TransactionFee(Base):
+    """
+    A single applied fee entry linked to a specific transfer.
+
+    One row per fee actually charged.  The corresponding ledger entry is
+    referenced by ledger_entry_id so the ledger remains the single source of
+    truth.
+    """
+    __tablename__ = "transaction_fees"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_transaction_fees_amount_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    transfer_id: Mapped[str] = mapped_column(String(36), ForeignKey("demo_transfers.id", ondelete="RESTRICT"), index=True, nullable=False)
+    fee_configuration_id: Mapped[str] = mapped_column(String(36), ForeignKey("fee_configurations.id", ondelete="RESTRICT"), nullable=False)
+    fee_type: Mapped[FeeType] = mapped_column(SAEnum(FeeType), nullable=False, index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    description: Mapped[str] = mapped_column(String(300), nullable=False)
+    ledger_entry_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("demo_ledger_entries.id", ondelete="RESTRICT"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+# ── Transfer authentication codes ─────────────────────────────────────────────
+
+class TransactionAuthCode(Base):
+    """
+    Server-generated one-time code that must be verified before a transfer
+    requiring authentication can proceed.
+
+    Rules enforced by the service:
+    - Code is generated server-side using secrets.token_hex; never echoed back.
+    - Only the SHA-256 hash is stored here.
+    - Expires after AUTH_CODE_TTL_MINUTES (configurable, default 10 min).
+    - After AUTH_CODE_MAX_ATTEMPTS failed verifications the code is voided.
+    - A code is single-use: is_used is set True on first successful verification.
+    - Codes are delivered through the user's registered delivery channel
+      (email or SMS) — never displayed in an API response.
+    """
+    __tablename__ = "transaction_auth_codes"
+    __table_args__ = (
+        CheckConstraint("attempts >= 0", name="ck_auth_codes_attempts_nonneg"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("demo_accounts.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    purpose: Mapped[AuthCodePurpose] = mapped_column(SAEnum(AuthCodePurpose), nullable=False)
+    # transfer_id is set when the code is tied to a specific pending transfer.
+    transfer_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("demo_transfers.id", ondelete="CASCADE"), nullable=True, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)   # SHA-256 hex of the plaintext code
+    delivery_channel: Mapped[str] = mapped_column(String(16), nullable=False, default="email")  # "email" | "sms"
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    is_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class OpenAccountRequest(Base):

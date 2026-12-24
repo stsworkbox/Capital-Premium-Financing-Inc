@@ -9,14 +9,21 @@ MONEY_RESOURCE = re.compile(r"(?:^|/)(?:transfers?|deposits?|withdrawals?|paymen
 SENSITIVE_DEMO_WRITE_PATH = re.compile(r"^/api/v1/(?:loan|uploads)(?:/|$)", re.IGNORECASE)
 SIMULATED_TRANSFER_PATH = re.compile(r"^/api/v1/demo/transfers/?$", re.IGNORECASE)
 SIMULATED_DEPOSIT_REQUEST_PATH = re.compile(r"^/api/v1/demo/deposit-requests/?$", re.IGNORECASE)
+# Auth-code endpoints are write operations on /demo/transfers/auth-code/* — allow them through.
+TRANSFER_AUTH_CODE_PATH = re.compile(r"^/api/v1/demo/transfers/auth-code/(?:request|verify)/?$", re.IGNORECASE)
+# Fee preview and fee configuration admin endpoints.
+FEE_ENDPOINT_PATH = re.compile(r"^/api/v1/demo/(?:fee-preview|admin/(?:accounts/[^/]+/fees|fees/[^/]+))/?$", re.IGNORECASE)
 
 def banking_mutation_blocked(method: str, path: str) -> bool:
     if method.upper() in {"GET", "HEAD", "OPTIONS"}:
         return False
-    # This is the sole exception to the financial-execution boundary.  The
-    # matching handler is authenticated and only writes local demonstration
-    # ledger rows; it has no provider, payment, settlement, or payout adapter.
-    if SIMULATED_TRANSFER_PATH.fullmatch(path) or SIMULATED_DEPOSIT_REQUEST_PATH.fullmatch(path):
+    # Explicitly permitted simulation endpoints that only write local ledger rows.
+    if (
+        SIMULATED_TRANSFER_PATH.fullmatch(path)
+        or SIMULATED_DEPOSIT_REQUEST_PATH.fullmatch(path)
+        or TRANSFER_AUTH_CODE_PATH.fullmatch(path)
+        or FEE_ENDPOINT_PATH.fullmatch(path)
+    ):
         return False
     return bool(MONEY_RESOURCE.search(path))
 

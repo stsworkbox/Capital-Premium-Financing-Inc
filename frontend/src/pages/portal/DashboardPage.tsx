@@ -13,6 +13,10 @@ import {
   type DemoOverview,
   type DemoTransfer,
   type Withdrawal,
+  LEDGER_ENTRY_LABELS,
+  TRANSFER_STATUS_LABELS,
+  type LedgerEntryType,
+  type TransferStatus,
 } from '@/services/demoBankingService'
 import { onboardingService } from '@/services/onboardingService'
 import { authService } from '@/services/authService'
@@ -1009,31 +1013,68 @@ function Transfers({ items }: { items: DemoTransfer[] }) {
         <p className="p-6 text-sm text-gray-500">No transfers yet.</p>
       ) : (
         <ul className="divide-y divide-gray-100">
-          {items.map(item => (
-            <li key={item.reference} className="flex items-center justify-between gap-4 p-5">
-              <div>
-                <p className="font-medium text-gray-900">
-                  {item.direction === 'sent' ? 'Sent' : 'Received'} · {item.description}
-                </p>
-                <p className="mt-1 font-mono text-xs text-gray-500">
-                  {item.reference}
-                  {item.counterparty_account_identifier
-                    ? ` · ${item.counterparty_account_identifier}`
-                    : ''}
-                </p>
-              </div>
-              <span
-                className={
-                  item.direction === 'sent'
-                    ? 'font-semibold text-amber-700'
-                    : 'font-semibold text-emerald-700'
-                }
-              >
-                {item.direction === 'sent' ? '−' : '+'}
-                {money(item.amount)}
-              </span>
-            </li>
-          ))}
+          {items.map(item => {
+            const statusLabel = TRANSFER_STATUS_LABELS[item.status as TransferStatus] ?? item.status
+            const statusColor: Record<string, string> = {
+              completed:  'bg-emerald-100 text-emerald-800',
+              pending:    'bg-amber-100 text-amber-800',
+              processing: 'bg-blue-100 text-blue-800',
+              failed:     'bg-red-100 text-red-800',
+              cancelled:  'bg-gray-100 text-gray-600',
+            }
+            const badge = statusColor[item.status] ?? statusColor.pending
+            return (
+              <li key={item.reference} className="p-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-gray-900">
+                        {item.direction === 'sent' ? 'Sent' : 'Received'}
+                      </span>
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold ${badge}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-sm text-gray-600 truncate">{item.description}</p>
+                    <p className="mt-0.5 font-mono text-xs text-gray-400">
+                      {item.reference}
+                      {item.counterparty_account_identifier
+                        ? ` · ${item.counterparty_account_identifier}`
+                        : ''}
+                    </p>
+                    {/* Balance snapshot — sender view only */}
+                    {item.direction === 'sent' &&
+                      item.sender_opening_balance != null &&
+                      item.sender_closing_balance != null && (
+                        <p className="mt-0.5 text-xs text-gray-400">
+                          Balance: {money(item.sender_opening_balance)} → {money(item.sender_closing_balance)}
+                          {Number(item.total_fees_charged) > 0 && (
+                            <> · Fees: {money(item.total_fees_charged)}</>
+                          )}
+                        </p>
+                      )}
+                  </div>
+                  <span className={`font-semibold shrink-0 ${
+                    item.direction === 'sent' ? 'text-amber-700' : 'text-emerald-700'
+                  }`}>
+                    {item.direction === 'sent' ? '−' : '+'}
+                    {money(item.amount)}
+                  </span>
+                </div>
+                {/* Applied fees breakdown */}
+                {item.applied_fees && item.applied_fees.length > 0 && (
+                  <dl className="mt-2 space-y-0.5 rounded-lg bg-orange-50 border border-orange-100 px-3 py-2">
+                    {item.applied_fees.map(f => (
+                      <div key={f.fee_type} className="flex justify-between text-xs text-orange-800">
+                        <dt>{f.fee_type} — {f.description}</dt>
+                        <dd className="font-semibold">{money(f.amount)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>
@@ -1222,29 +1263,51 @@ export default function DashboardPage() {
         <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
           <div className="border-b border-gray-100 p-5">
             <h2 className="font-display text-xl font-bold text-brand-950">Recent activity</h2>
+            <p className="mt-0.5 text-xs text-gray-400">
+              Balance shown derives from actual ledger entries.
+            </p>
           </div>
           {overview.recent_ledger_entries.length === 0 ? (
             <p className="p-6 text-sm text-gray-500">No account activity yet.</p>
           ) : (
             <ul className="divide-y divide-gray-100">
-              {overview.recent_ledger_entries.map(item => (
-                <li key={item.reference} className="flex items-center justify-between gap-4 p-5">
-                  <div>
-                    <p className="font-medium text-gray-900">{item.description}</p>
-                    <p className="mt-1 font-mono text-xs text-gray-500">{item.reference}</p>
-                  </div>
-                  <span
-                    className={
-                      Number(item.available_delta) >= 0
-                        ? 'font-semibold text-emerald-700'
-                        : 'font-semibold text-amber-700'
-                    }
-                  >
-                    {Number(item.available_delta) >= 0 ? '+' : ''}
-                    {money(item.available_delta)}
-                  </span>
-                </li>
-              ))}
+              {overview.recent_ledger_entries.map(item => {
+                const delta = Number(item.available_delta)
+                const isFee = item.entry_type === 'fee_debit'
+                const isDebit = delta < 0
+                const label = LEDGER_ENTRY_LABELS[item.entry_type as LedgerEntryType] ?? item.entry_type
+                return (
+                  <li key={item.reference} className="flex items-start justify-between gap-4 p-5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-xs font-bold rounded-full px-2 py-0.5 ${
+                          isFee
+                            ? 'bg-orange-100 text-orange-800'
+                            : isDebit
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-medium text-gray-900 truncate">{item.description}</p>
+                      <p className="mt-0.5 font-mono text-xs text-gray-400">{item.reference}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className={`font-semibold ${
+                        isFee
+                          ? 'text-orange-700'
+                          : isDebit
+                          ? 'text-amber-700'
+                          : 'text-emerald-700'
+                      }`}>
+                        {delta >= 0 ? '+' : ''}{money(item.available_delta)}
+                      </span>
+                      <p className="text-xs text-gray-400">{new Date(item.created_at).toLocaleDateString()}</p>
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </section>
