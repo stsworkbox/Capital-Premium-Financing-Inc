@@ -3,8 +3,10 @@
 # DBDA Banking — SMTP egress network deployment
 #
 # Compose change:  commit 0b469c6  (adds egress network to backend service)
-# Script commit:   7f7bfd8         (this file — scripts are versioned separately
-#                                   from the compose change they deploy)
+# Script lineage:  7f7bfd8 → 235c16b → this commit
+#                  (scripts are versioned separately from the compose change
+#                   they deploy; the compose file is always pulled from the
+#                   pinned commit 0b469c6 below)
 #
 # The compose file at 0b469c6 adds a second Docker network called 'egress'
 # (driver: bridge, not internal) and attaches only the backend service to it.
@@ -161,31 +163,148 @@ PYEOF
 # Installed after the backup is created (step 2).  Fires on EXIT with non-zero
 # status only after the backend has been recreated (BACKEND_RECREATED=true).
 # Never restarts the database or frontend.
+# After recreating the backend from the backup, it:
+#   - waits up to 60 s for the backend health endpoint to respond
+#   - confirms financial_execution_enabled=false
+#   - prints CRITICAL ERROR with exact manual recovery commands if anything fails
+#   - preserves the original deployment failure exit code on return
 rollback_on_failure() {
-    local exit_code=$?
-    if [[ $exit_code -eq 0 ]]; then
+    local original_exit=$?
+
+    # Only act on non-zero exits after the backend was recreated.
+    if [[ $original_exit -eq 0 ]]; then
         return
     fi
     if [[ "$BACKEND_RECREATED" != "true" ]]; then
         return
     fi
-    if [[ -z "$BACKUP" ]] || [[ ! -f "$BACKUP" ]]; then
-        echo ""
-        echo "ROLLBACK: backup file not found at '$BACKUP' — manual intervention required"
-        return
-    fi
+
     echo ""
     echo "══════════════════════════════════════════════"
     echo "  AUTOMATIC ROLLBACK (backend only)"
     echo "══════════════════════════════════════════════"
-    echo "Restoring compose file from: $BACKUP"
-    cp "$BACKUP" "$COMPOSE_FILE"
-    echo "Recreating backend from previous compose configuration..."
-    docker compose --env-file "$ENV_FILE" \
-        -f "$COMPOSE_FILE" \
-        up -d --no-deps --force-recreate backend 2>&1 || \
-        echo "WARNING: Rollback recreate failed — check container status manually"
-    echo "Rollback complete. Database and frontend were not touched."
+    echo "  Deployment failed with exit code $original_exit."
+    echo "  Database and frontend will NOT be touched."
+    echo ""
+
+    # ── Guard: backup file must exist ────────────────────────────────────────
+    if [[ -z "$BACKUP" ]] || [[ ! -f "$BACKUP" ]]; then
+        echo "CRITICAL ERROR: backup file not found at '${BACKUP:-<unset>}'"
+        echo ""
+        echo "Manual recovery commands:"
+        echo "  1. Inspect current state:"
+        echo "       docker ps"
+        echo "       docker logs $BACKEND_CONTAINER --tail=40"
+        echo "  2. If the previous compose file is available elsewhere:"
+        echo "       cp <previous-backup> $COMPOSE_FILE"
+        echo "       docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+        echo "         up -d --no-deps --force-recreate backend"
+        echo "  3. Verify:"
+        echo "       docker inspect --format='{{.State.Health.Status}}' $BACKEND_CONTAINER"
+        # Exit with the original failure code, not 0.
+        exit $original_exit
+    fi
+
+    # ── Restore the backed-up compose file ───────────────────────────────────
+    echo "  Restoring compose file from: $BACKUP"
+    if ! cp "$BACKUP" "$COMPOSE_FILE"; then
+        echo "CRITICAL ERROR: could not restore compose file from $BACKUP"
+        echo ""
+        echo "Manual recovery commands:"
+        echo "  cp $BACKUP $COMPOSE_FILE"
+        echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+        echo "    up -d --no-deps --force-recreate backend"
+        exit $original_exit
+    fi
+    echo "  Compose file restored."
+
+    # ── Recreate backend from restored compose file ───────────────────────────
+    echo "  Recreating backend container..."
+    if ! docker compose --env-file "$ENV_FILE" \
+            -f "$COMPOSE_FILE" \
+            up -d --no-deps --force-recreate backend 2>&1; then
+        echo ""
+        echo "CRITICAL ERROR: rollback container recreate failed."
+        echo ""
+        echo "Manual recovery commands:"
+        echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+        echo "    up -d --no-deps --force-recreate backend"
+        echo "  docker logs $BACKEND_CONTAINER --tail=40"
+        exit $original_exit
+    fi
+    echo "  Backend container recreated."
+
+    # ── Wait for backend health after rollback (up to 60 s) ──────────────────
+    echo "  Waiting for backend health after rollback (up to 60 seconds)..."
+    local rb_healthy=false
+    for i in $(seq 1 12); do
+        local h
+        h=$(docker inspect --format='{{.State.Health.Status}}' \
+            "$BACKEND_CONTAINER" 2>/dev/null || echo "unknown")
+        echo "    attempt $i/12: $h"
+        if [[ "$h" == "healthy" ]]; then
+            rb_healthy=true
+            break
+        fi
+        sleep 5
+    done
+
+    if [[ "$rb_healthy" != "true" ]]; then
+        echo ""
+        echo "CRITICAL ERROR: backend did not become healthy after rollback."
+        echo ""
+        echo "Manual recovery commands:"
+        echo "  docker logs $BACKEND_CONTAINER --tail=40 \\"
+        echo "    | grep -v 'PASSWORD\\|SECRET\\|TOKEN'"
+        echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+        echo "    up -d --no-deps --force-recreate backend"
+        echo "  docker inspect --format='{{{{.State.Health.Status}}}}' $BACKEND_CONTAINER"
+        exit $original_exit
+    fi
+    echo "  Backend is healthy after rollback."
+
+    # ── Verify financial_execution_enabled=false after rollback ──────────────
+    echo "  Verifying financial_execution_enabled=false..."
+    local fee
+    fee=$(docker exec "$BACKEND_CONTAINER" \
+        python3 -c "
+import urllib.request, json
+try:
+    r = urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)
+    d = json.loads(r.read())
+    print(str(d.get('financial_execution_enabled', 'unknown')).lower())
+except Exception as e:
+    print('error:' + str(e))
+" 2>/dev/null || echo "error:exec_failed")
+
+    if [[ "$fee" == "false" ]]; then
+        echo "  financial_execution_enabled=false  OK"
+    else
+        echo ""
+        echo "CRITICAL ERROR: financial_execution_enabled is not false after rollback."
+        echo "  Returned value: $fee"
+        echo ""
+        echo "Manual recovery commands:"
+        echo "  docker exec $BACKEND_CONTAINER \\"
+        echo "    python3 -c \"import urllib.request,json; \\"
+        echo "    r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health'); \\"
+        echo "    print(json.loads(r.read()))\""
+        exit $original_exit
+    fi
+
+    echo ""
+    echo "  Rollback complete."
+    echo "  Database and frontend were not touched."
+    echo ""
+    echo "  Rollback summary:"
+    echo "    Compose file restored from : $BACKUP"
+    echo "    Backend health             : healthy"
+    echo "    financial_execution_enabled: false"
+    echo ""
+    echo "  Original deployment failure exit code: $original_exit"
+
+    # Exit with the original failure code so the caller knows deployment failed.
+    exit $original_exit
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

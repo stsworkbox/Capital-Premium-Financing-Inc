@@ -97,11 +97,48 @@ if unset_pos != -1 and unset_pos < check_pos:
 if re.search(r"up.*database", content) and "no-deps" not in content:
     errors.append("database service may be restarted — only backend should be recreated")
 
+# ── New checks: rollback reliability (requirements from focused correction) ───
+
+# Extract the rollback_on_failure function body precisely:
+# from the definition line 'rollback_on_failure() {' to the next line that is
+# exactly '}' at column 0.
+_rb_def = re.search(r"^rollback_on_failure\(\)\s*\{", content, re.MULTILINE)
+if not _rb_def:
+    errors.append("Missing: rollback_on_failure() function definition")
+    rollback_body = ""
+else:
+    _start = _rb_def.end()
+    _end = content.find("\n}\n", _start)
+    rollback_body = content[_start:_end if _end != -1 else len(content)]
+
+# 18. Rollback waits for health after recreating backend
+if "rb_healthy" not in rollback_body:
+    errors.append("Missing: health wait loop inside rollback (rb_healthy)")
+
+# 19. Rollback verifies financial_execution_enabled=false
+if "financial_execution_enabled" not in rollback_body:
+    errors.append("Missing: financial_execution_enabled check inside rollback_on_failure")
+
+# 20. Rollback prints CRITICAL ERROR on each failure path
+critical_count = rollback_body.count("CRITICAL ERROR")
+if critical_count < 3:
+    errors.append(f"Rollback needs at least 3 CRITICAL ERROR messages, found {critical_count}")
+
+# 21. Original exit code is preserved (exit $original_exit, not hardcoded)
+if "exit $original_exit" not in rollback_body:
+    errors.append("Missing: exit $original_exit — rollback must preserve original failure code")
+
+# 22. No database or frontend restart inside rollback function
+if re.search(r"up[^\n]*\bdatabase\b", rollback_body):
+    errors.append("Rollback must not restart the database")
+if re.search(r"up[^\n]*\bfrontend\b", rollback_body):
+    errors.append("Rollback must not restart the frontend")
+
 print(f"Script lines : {len(lines)}")
-print(f"Checks run   : 17")
+print(f"Checks run   : 22")
 if errors:
     for e in errors:
         print("FAIL:", e)
     sys.exit(1)
 else:
-    print("All 17 static checks passed.")
+    print("All 22 static checks passed.")
