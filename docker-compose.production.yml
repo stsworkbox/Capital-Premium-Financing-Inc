@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-    networks: [private]
+    networks: [private, egress]
 
   frontend:
     build:
@@ -50,6 +50,8 @@ volumes:
 networks:
   private:
     internal: true
+  egress:
+    driver: bridge
   proxy:
     external: true
     name: ${NPM_DOCKER_NETWORK:?set to the existing Nginx Proxy Manager Docker network}
