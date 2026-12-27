@@ -48,8 +48,8 @@ if "trap - EXIT" not in content:
 # 8. BACKEND_RECREATED flag
 if "BACKEND_RECREATED=true" not in content:
     errors.append("Missing: BACKEND_RECREATED=true after container recreate")
-if '"$BACKEND_RECREATED" != "true"' not in content:
-    errors.append("Missing: BACKEND_RECREATED guard in rollback_on_failure")
+if '"$BACKEND_RECREATED" == "true"' not in content:
+    errors.append("Missing: BACKEND_RECREATED guard (recreate/reported only when backend was recreated)")
 
 # 9. fail() defined
 if not re.search(r"^fail\(\)", content, re.MULTILINE):
@@ -134,11 +134,48 @@ if re.search(r"up[^\n]*\bdatabase\b", rollback_body):
 if re.search(r"up[^\n]*\bfrontend\b", rollback_body):
     errors.append("Rollback must not restart the frontend")
 
+# ── Focused rollback-semantics checks ────────────────────────────────────────
+
+# 23. COMPOSE_MODIFIED flag declared and set after the compose pull
+if "COMPOSE_MODIFIED=false" not in content:
+    errors.append("Missing: COMPOSE_MODIFIED=false declaration")
+# Locate the standalone assignment line (not comment mentions) and compare
+# its line number with the curl overwrite line and its ok() confirmation line.
+def _line_of(pattern):
+    m = re.search(pattern, content, re.MULTILINE)
+    return content[: m.start()].count("\n") + 1 if m else -1
+
+curl_ln = _line_of(r"^curl -sL --fail")
+flag_ln = _line_of(r"^COMPOSE_MODIFIED=true$")
+ok_ln   = _line_of(r'^ok "docker-compose\.production\.yml fetched')
+if not (0 <= curl_ln < flag_ln < ok_ln):
+    errors.append(
+        f"COMPOSE_MODIFIED=true assignment must sit between curl (L{curl_ln}) "
+        f"and its ok() line (L{ok_ln}); found at L{flag_ln}"
+    )
+
+# 24. Rollback gate uses COMPOSE_MODIFIED, not BACKEND_RECREATED
+_rb_def_pos = content.find("rollback_on_failure() {")
+_rb_end = content.find("\n}\n", _rb_def_pos)
+_rb_body = content[_rb_def_pos:_rb_end] if _rb_def_pos != -1 else ""
+if '"$COMPOSE_MODIFIED" != "true"' not in _rb_body:
+    errors.append("Rollback must trigger on COMPOSE_MODIFIED (restore even before backend recreate)")
+if '"$BACKEND_RECREATED" != "true"' in _rb_body:
+    errors.append("Rollback must not gate on BACKEND_RECREATED for restore")
+
+# 25. Backend recreate inside rollback guarded by BACKEND_RECREATED
+if '"$BACKEND_RECREATED" == "true"' not in _rb_body:
+    errors.append("Rollback backend recreate must be guarded by BACKEND_RECREATED == true")
+
+# 26. Lineage header includes bb61f94
+if "7f7bfd8" not in content or "235c16b" not in content or "bb61f94" not in content:
+    errors.append("Script lineage header must list 7f7bfd8 -> 235c16b -> bb61f94")
+
 print(f"Script lines : {len(lines)}")
-print(f"Checks run   : 22")
+print(f"Checks run   : 26")
 if errors:
     for e in errors:
         print("FAIL:", e)
     sys.exit(1)
 else:
-    print("All 22 static checks passed.")
+    print("All 26 static checks passed.")

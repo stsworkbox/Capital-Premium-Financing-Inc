@@ -3,7 +3,7 @@
 # DBDA Banking — SMTP egress network deployment
 #
 # Compose change:  commit 0b469c6  (adds egress network to backend service)
-# Script lineage:  7f7bfd8 → 235c16b → this commit
+# Script lineage:  7f7bfd8 → 235c16b → bb61f94 → this commit
 #                  (scripts are versioned separately from the compose change
 #                   they deploy; the compose file is always pulled from the
 #                   pinned commit 0b469c6 below)
@@ -52,8 +52,9 @@ COMPOSE_FILE="$PROJ/docker-compose.production.yml"
 ENV_FILE="$PROJ/backend/.env.production"
 TARGET_COMMIT="0b469c6"
 BACKEND_CONTAINER="bank-backend-1"
-BACKUP=""          # set after backup is created; used by rollback trap
-BACKEND_RECREATED=false   # set to true after 'docker compose up' runs
+BACKUP=""                 # set after backup is created; used by rollback trap
+COMPOSE_MODIFIED=false     # set to true once curl overwrites the compose file
+BACKEND_RECREATED=false    # set to true after 'docker compose up' runs
 
 TEST_EMAIL="${SMTP_TEST_RECIPIENT:-}"
 
@@ -62,11 +63,19 @@ fail() {
     local msg="$*"
     echo ""
     echo "STOP: $msg"
-    if [[ "$BACKEND_RECREATED" == "true" ]]; then
-        echo "NOTE: The backend container was already recreated before this failure."
-        echo "      The rollback trap will restore the previous compose file and recreate the backend."
+    if [[ "$COMPOSE_MODIFIED" == "true" ]]; then
+        echo "NOTE: The production compose file was already overwritten before this failure."
+        echo "      The rollback trap will restore the backed-up compose file."
+        if [[ "$BACKEND_RECREATED" == "true" ]]; then
+            echo "      The backend was also recreated; rollback will recreate it again"
+            echo "      from the restored compose file and verify health."
+        else
+            echo "      The backend was NOT recreated, so rollback restores the file only"
+            echo "      and leaves the running backend untouched."
+        fi
     else
-        echo "NOTE: The backend container was NOT yet recreated. No production service was changed."
+        echo "NOTE: The production compose file was NOT yet modified and no service was"
+        echo "      changed. Rollback has nothing to restore."
     fi
     exit 1
 }
@@ -160,22 +169,26 @@ PYEOF
 }
 
 # ── Rollback trap ─────────────────────────────────────────────────────────────
-# Installed after the backup is created (step 2).  Fires on EXIT with non-zero
-# status only after the backend has been recreated (BACKEND_RECREATED=true).
-# Never restarts the database or frontend.
-# After recreating the backend from the backup, it:
-#   - waits up to 60 s for the backend health endpoint to respond
-#   - confirms financial_execution_enabled=false
-#   - prints CRITICAL ERROR with exact manual recovery commands if anything fails
-#   - preserves the original deployment failure exit code on return
+# Installed after the backup is created (step 2).  Fires on ANY non-zero exit
+# once the production compose file has been overwritten (COMPOSE_MODIFIED=true),
+# including failures that occur BEFORE backend recreation.  Behavior:
+#   - always restores the backed-up compose file
+#   - recreates the backend only when this deployment actually recreated it
+#     (BACKEND_RECREATED=true); a compose-only failure leaves the running
+#     backend untouched
+#   - never restarts or recreates the database or frontend
+#   - after any backend recreate it waits up to 60 s for health and confirms
+#     financial_execution_enabled=false
+#   - prints CRITICAL ERROR with exact manual recovery commands on failure
+#   - preserves the original deployment failure exit code on every path
 rollback_on_failure() {
     local original_exit=$?
 
-    # Only act on non-zero exits after the backend was recreated.
+    # Only act on non-zero exits after the compose file was modified.
     if [[ $original_exit -eq 0 ]]; then
         return
     fi
-    if [[ "$BACKEND_RECREATED" != "true" ]]; then
+    if [[ "$COMPOSE_MODIFIED" != "true" ]]; then
         return
     fi
 
@@ -218,21 +231,26 @@ rollback_on_failure() {
     fi
     echo "  Compose file restored."
 
-    # ── Recreate backend from restored compose file ───────────────────────────
-    echo "  Recreating backend container..."
-    if ! docker compose --env-file "$ENV_FILE" \
-            -f "$COMPOSE_FILE" \
-            up -d --no-deps --force-recreate backend 2>&1; then
-        echo ""
-        echo "CRITICAL ERROR: rollback container recreate failed."
-        echo ""
-        echo "Manual recovery commands:"
-        echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
-        echo "    up -d --no-deps --force-recreate backend"
-        echo "  docker logs $BACKEND_CONTAINER --tail=40"
-        exit $original_exit
+    # ── Recreate backend only if this deployment actually changed it ─────────
+    if [[ "$BACKEND_RECREATED" == "true" ]]; then
+        echo "  Recreating backend container..."
+        if ! docker compose --env-file "$ENV_FILE" \
+                -f "$COMPOSE_FILE" \
+                up -d --no-deps --force-recreate backend 2>&1; then
+            echo ""
+            echo "CRITICAL ERROR: rollback container recreate failed."
+            echo ""
+            echo "Manual recovery commands:"
+            echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+            echo "    up -d --no-deps --force-recreate backend"
+            echo "  docker logs $BACKEND_CONTAINER --tail=40"
+            exit $original_exit
+        fi
+        echo "  Backend container recreated."
+    else
+        echo "  Backend was never recreated by this deployment;"
+        echo "  the running backend is left untouched (no restart)."
     fi
-    echo "  Backend container recreated."
 
     # ── Wait for backend health after rollback (up to 60 s) ──────────────────
     echo "  Waiting for backend health after rollback (up to 60 seconds)..."
@@ -350,6 +368,9 @@ section "3. PULL docker-compose.production.yml FROM COMMIT $TARGET_COMMIT"
 curl -sL --fail \
     "https://raw.githubusercontent.com/stsworkbox/Capital-Premium-Financing-Inc/${TARGET_COMMIT}/docker-compose.production.yml" \
     -o "$COMPOSE_FILE"
+# From this point the production compose file on disk differs from the backup;
+# any later failure must restore it.
+COMPOSE_MODIFIED=true
 ok "docker-compose.production.yml fetched from commit $TARGET_COMMIT"
 
 # ─────────────────────────────────────────────────────────────────────────────
