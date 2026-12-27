@@ -171,11 +171,57 @@ if '"$BACKEND_RECREATED" == "true"' not in _rb_body:
 if "7f7bfd8" not in content or "235c16b" not in content or "bb61f94" not in content:
     errors.append("Script lineage header must list 7f7bfd8 -> 235c16b -> bb61f94")
 
+# ── Focused network/recreate-semantics checks ─────────────────────────────────
+
+# Comment-free view of the script: full-line comments dropped so explanatory
+# prose (e.g. why 'docker network create' is NOT used) cannot trip code checks.
+code_only = "\n".join(
+    ln for ln in content.splitlines() if not ln.lstrip().startswith("#")
+)
+
+# 27. No manual creation of a Compose-managed network (code, not comments)
+if re.search(r"docker\s+network\s+create", code_only):
+    errors.append("Manual 'docker network create' must not appear — Compose owns the egress network")
+
+# 28. Egress validated as Compose-managed (not external) before deployment
+if "Compose-managed" not in content:
+    errors.append("Missing: Compose-managed egress validation wording")
+if "config --format json" not in content:
+    errors.append("Missing: docker compose config --format json resolution for network validation")
+
+# 29. Backend recreation fails explicitly on non-zero compose up
+if "Backend recreation failed — docker compose up exited non-zero" not in content:
+    errors.append("Missing: explicit failure message for non-zero docker compose up")
+
+# 30. UP_ATTEMPTED flag declared and set immediately before 'up';
+#     RECREATED set only after container-existence verification.
+if "BACKEND_UP_ATTEMPTED=false" not in content:
+    errors.append("Missing: BACKEND_UP_ATTEMPTED=false declaration")
+if "BACKEND_UP_ATTEMPTED=true" not in content:
+    errors.append("Missing: BACKEND_UP_ATTEMPTED=true assignment")
+_up_ln  = _line_of(r"^BACKEND_UP_ATTEMPTED=true$")
+_ins_ln = _line_of(r"^if ! docker container inspect")
+_rec_ln = _line_of(r"^BACKEND_RECREATED=true$")
+_upcmd_ln = _line_of(r"^if ! docker compose --env-file")
+if not (0 <= _up_ln < _upcmd_ln < _rec_ln):
+    errors.append(
+        f"Ordering wrong: attempt flag L{_up_ln}, up command L{_upcmd_ln}, "
+        f"recreated flag L{_rec_ln}"
+    )
+if not (0 <= _ins_ln < _rec_ln):
+    errors.append(
+        f"Container-existence check (L{_ins_ln}) must precede BACKEND_RECREATED=true (L{_rec_ln})"
+    )
+
+# 31. Rollback reconcile guard covers attempted (partial) recreations
+if 'BACKEND_UP_ATTEMPTED" == "true' not in _rb_body:
+    errors.append("Rollback recreate guard must include BACKEND_UP_ATTEMPTED == true")
+
 print(f"Script lines : {len(lines)}")
-print(f"Checks run   : 26")
+print(f"Checks run   : 31")
 if errors:
     for e in errors:
         print("FAIL:", e)
     sys.exit(1)
 else:
-    print("All 26 static checks passed.")
+    print("All 31 static checks passed.")

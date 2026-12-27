@@ -185,6 +185,13 @@ else:
         errors.append("rollback must not restart the database")
     if re.search(r"up[^\n]*\bfrontend\b", rb):
         errors.append("rollback must not restart the frontend")
+    if re.search(r"docker\s+network\s+create",
+                 "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))):
+        errors.append("manual 'docker network create' present in code — Compose must own the egress network")
+    if 'BACKEND_UP_ATTEMPTED" == "true' not in rb:
+        errors.append("rollback guard missing BACKEND_UP_ATTEMPTED branch")
+    if "docker container inspect" not in src:
+        errors.append("backend container existence check missing before setting recreated flag")
 
 print(f"Lines            : {len(lines)}")
 print(f"if/then/fi       : {if_n}/{then_n}/{fi_n}")

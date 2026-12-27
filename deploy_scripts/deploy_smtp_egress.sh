@@ -21,8 +21,10 @@
 #   5.  Verify .env.production exists; MAIL_PASSWORD set, not a placeholder
 #   6.  Verify all MAIL_ variables load inside the backend image (no password output)
 #   7.  Install rollback trap (fires automatically if any later step fails)
-#   8.  Create egress Docker network if it does not exist
-#   9.  Recreate only the backend container
+#   8.  Validate the egress network is Compose-managed (never create it manually)
+#   9.  Recreate only the backend container; fail explicitly on non-zero
+#       'docker compose up', verify the container exists, then set the
+#       recreated flag
 #   10. Wait for backend health check
 #   11. Test DNS, TCP, STARTTLS, SMTP auth from inside the container
 #   12. Send controlled test email
@@ -54,7 +56,8 @@ TARGET_COMMIT="0b469c6"
 BACKEND_CONTAINER="bank-backend-1"
 BACKUP=""                 # set after backup is created; used by rollback trap
 COMPOSE_MODIFIED=false     # set to true once curl overwrites the compose file
-BACKEND_RECREATED=false    # set to true after 'docker compose up' runs
+BACKEND_UP_ATTEMPTED=false  # set to true immediately before 'docker compose up'
+BACKEND_RECREATED=false     # set to true only after up succeeds AND container exists
 
 TEST_EMAIL="${SMTP_TEST_RECIPIENT:-}"
 
@@ -69,8 +72,12 @@ fail() {
         if [[ "$BACKEND_RECREATED" == "true" ]]; then
             echo "      The backend was also recreated; rollback will recreate it again"
             echo "      from the restored compose file and verify health."
+        elif [[ "$BACKEND_UP_ATTEMPTED" == "true" ]]; then
+            echo "      Backend recreation was ATTEMPTED but did not complete cleanly;"
+            echo "      rollback will reconcile the backend container from the restored"
+            echo "      compose file and verify health."
         else
-            echo "      The backend was NOT recreated, so rollback restores the file only"
+            echo "      The backend was never recreated, so rollback restores the file only"
             echo "      and leaves the running backend untouched."
         fi
     else
@@ -173,8 +180,9 @@ PYEOF
 # once the production compose file has been overwritten (COMPOSE_MODIFIED=true),
 # including failures that occur BEFORE backend recreation.  Behavior:
 #   - always restores the backed-up compose file
-#   - recreates the backend only when this deployment actually recreated it
-#     (BACKEND_RECREATED=true); a compose-only failure leaves the running
+#   - recreates the backend when this deployment recreated it or attempted a
+#     recreation that did not complete cleanly (BACKEND_RECREATED=true or
+#     BACKEND_UP_ATTEMPTED=true); a compose-only failure leaves the running
 #     backend untouched
 #   - never restarts or recreates the database or frontend
 #   - after any backend recreate it waits up to 60 s for health and confirms
@@ -231,9 +239,16 @@ rollback_on_failure() {
     fi
     echo "  Compose file restored."
 
-    # ── Recreate backend only if this deployment actually changed it ─────────
-    if [[ "$BACKEND_RECREATED" == "true" ]]; then
+    # ── Recreate backend if this deployment changed or attempted to change it
+    if [[ "$BACKEND_RECREATED" == "true" || "$BACKEND_UP_ATTEMPTED" == "true" ]]; then
         echo "  Recreating backend container..."
+        if [[ "$BACKEND_RECREATED" == "true" ]]; then
+            echo "  Reason: backend was recreated by this deployment."
+        else
+            echo "  Reason: backend recreation was attempted and did not complete"
+            echo "          cleanly — reconciling the container from the restored"
+            echo "          compose file."
+        fi
         if ! docker compose --env-file "$ENV_FILE" \
                 -f "$COMPOSE_FILE" \
                 up -d --no-deps --force-recreate backend 2>&1; then
@@ -458,27 +473,49 @@ print('All MAIL_ variables verified inside container.')
 " 2>&1 || fail "MAIL variable verification failed — fix .env.production then re-run"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "7. CREATE EGRESS DOCKER NETWORK IF IT DOES NOT EXIST"
+section "7. VALIDATE EGRESS NETWORK IS COMPOSE-MANAGED (no manual creation)"
 # ─────────────────────────────────────────────────────────────────────────────
-# Compose names the network <project>_egress.  Derive the project name the
-# same way Compose does (from the 'name:' key or the directory name).
-COMPOSE_PROJECT=$(
-    python3 -c "
-import yaml, os
-with open('$COMPOSE_FILE') as f:
-    c = yaml.safe_load(f)
-name = c.get('name') or os.path.basename('$PROJ')
-print(name)
-" 2>/dev/null || basename "$PROJ"
-)
-EGRESS_NETWORK="${COMPOSE_PROJECT}_egress"
+# The egress network in the pinned compose file (commit 0b469c6) is declared
+# as a plain bridge network WITHOUT 'external: true', so it is Compose-managed.
+# Compose itself creates <project>_egress during 'docker compose up'; creating
+# it manually with 'docker network create' would produce a network Compose does
+# not own and can conflict with its own lifecycle.  We therefore only VALIDATE
+# the resolved Compose configuration here and never create the network.
+docker compose --env-file "$ENV_FILE" \
+    -f "$COMPOSE_FILE" \
+    config --format json 2>/dev/null | \
+python3 -c "
+import sys, json
 
-if docker network inspect "$EGRESS_NETWORK" &>/dev/null; then
-    ok "Docker network $EGRESS_NETWORK already exists"
-else
-    docker network create --driver bridge "$EGRESS_NETWORK"
-    ok "Docker network $EGRESS_NETWORK created"
-fi
+try:
+    cfg = json.load(sys.stdin)
+except Exception as e:
+    print('VALIDATION FAIL: docker compose config could not be parsed:', e)
+    sys.exit(1)
+
+networks = cfg.get('networks', {}) or {}
+entry = networks.get('egress')
+
+if entry is None:
+    print('VALIDATION FAIL: egress network missing from resolved compose config')
+    sys.exit(1)
+
+if entry.get('external'):
+    print('VALIDATION FAIL: egress network resolved as external — the pinned')
+    print('compose file declares it as Compose-managed; inspect the compose file')
+    print('at the pinned commit before proceeding.')
+    sys.exit(1)
+
+driver = entry.get('driver')
+if driver not in (None, 'bridge'):
+    print('VALIDATION FAIL: egress network driver is', driver, '— expected bridge')
+    sys.exit(1)
+
+resolved_name = entry.get('name', '<project>_egress')
+print('  egress network      : Compose-managed (external flag not set)')
+print('  resolved network name:', resolved_name)
+print('  creation owner      : docker compose up (step 8) — no manual create')
+" || fail "Egress network is not validated as Compose-managed — see output above"
 
 # ─────────────────────────────────────────────────────────────────────────────
 section "8. RECREATE BACKEND ONLY (database and frontend are not touched)"
@@ -486,12 +523,33 @@ section "8. RECREATE BACKEND ONLY (database and frontend are not touched)"
 echo "Container status before recreate:"
 docker ps --format 'table {{.Names}}\t{{.Status}}' | grep -E "bank-|NAMES" || true
 
-docker compose --env-file "$ENV_FILE" \
-    -f "$COMPOSE_FILE" \
-    up -d --no-deps --force-recreate backend 2>&1
+# Record that recreation was attempted BEFORE running 'up', so the rollback
+# trap also reconciles a partially completed recreation (compose may replace
+# the container and still return non-zero).
+BACKEND_UP_ATTEMPTED=true
+
+if ! docker compose --env-file "$ENV_FILE" \
+        -f "$COMPOSE_FILE" \
+        up -d --no-deps --force-recreate backend 2>&1; then
+    echo ""
+    echo "  Backend recreation FAILED: docker compose up returned a non-zero status."
+    echo "  The rollback trap will restore the compose file and, because a"
+    echo "  recreation was attempted, reconcile the backend container."
+    fail "Backend recreation failed — docker compose up exited non-zero"
+fi
+
+# Verify the recreated backend container actually exists before declaring
+# success; only then is BACKEND_RECREATED set (rollback recreate guard).
+if ! docker container inspect "$BACKEND_CONTAINER" >/dev/null 2>&1; then
+    echo ""
+    echo "  Backend container $BACKEND_CONTAINER does not exist after 'up' returned success."
+    echo "  The rollback trap will restore the compose file; the recreation-attempt"
+    echo "  flag remains set so the backend is reconciled if it partially appeared."
+    fail "Backend container missing after docker compose up"
+fi
 
 BACKEND_RECREATED=true
-ok "Backend container recreated (rollback trap is now active)"
+ok "Backend container recreated and verified to exist (rollback trap is active)"
 
 # ─────────────────────────────────────────────────────────────────────────────
 section "9. WAIT FOR BACKEND HEALTH CHECK (up to 90 seconds)"
