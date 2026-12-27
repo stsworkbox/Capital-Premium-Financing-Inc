@@ -1,33 +1,45 @@
 #!/usr/bin/env bash
 # =============================================================================
 # DBDA Banking — SMTP egress network deployment
-# Commit: 0b469c6
 #
-# What this script does (in order):
-#   1.  Backs up the current compose file
-#   2.  Pulls commit 0b469c6 from GitHub
-#   3.  Verifies the egress network is in the new compose file
-#   4.  Confirms .env.production exists and password is not a placeholder
-#   5.  Confirms MAIL_ variables are loaded without printing the password
-#   6.  Confirms the database is still on private-only
-#   7.  Creates the egress network if it does not exist yet
-#   8.  Recreates only the backend container (database and frontend untouched)
-#   9.  Waits for the backend health check
-#   10. Tests DNS, TCP, STARTTLS, and SMTP authentication from inside the container
-#   11. Sends a controlled test email
-#   12. Tests the registration verification email code path
-#   13. Tests the password-reset email code path
-#   14. Checks production health endpoint
-#   15. Checks backend logs for errors
-#   16. Prints rollback command
+# Compose change:  commit 0b469c6  (adds egress network to backend service)
+# Script commit:   7f7bfd8         (this file — scripts are versioned separately
+#                                   from the compose change they deploy)
 #
-# Safety rules:
-#   - set -euo pipefail: any unhandled error stops execution
-#   - No password is printed at any point
+# The compose file at 0b469c6 adds a second Docker network called 'egress'
+# (driver: bridge, not internal) and attaches only the backend service to it.
+# The database stays on the internal-only 'private' network.  This gives the
+# backend outbound TCP connectivity for SMTP without exposing the database.
+#
+# Steps (all automatic — script stops on any failure):
+#   1.  Pre-deployment compose validation (before touching anything)
+#   2.  Backup current compose file
+#   3.  Pull docker-compose.production.yml from commit 0b469c6
+#   4.  Post-pull compose validation (backend/db/frontend networks)
+#   5.  Verify .env.production exists; MAIL_PASSWORD set, not a placeholder
+#   6.  Verify all MAIL_ variables load inside the backend image (no password output)
+#   7.  Install rollback trap (fires automatically if any later step fails)
+#   8.  Create egress Docker network if it does not exist
+#   9.  Recreate only the backend container
+#   10. Wait for backend health check
+#   11. Test DNS, TCP, STARTTLS, SMTP auth from inside the container
+#   12. Send controlled test email
+#   13. Test registration verification email code path
+#   14. Test password reset email code path
+#   15. Production health check (internal + public)
+#   16. Backend log check
+#   17. Container status summary
+#   18. Print rollback command
+#
+# Safety guarantees:
+#   - set -euo pipefail: unhandled errors stop immediately
+#   - No password character is ever printed
 #   - No customer data is modified
-#   - No migrations run
+#   - No database migrations run
 #   - Database container is never restarted
-#   - Financial execution remains disabled
+#   - frontend container is never restarted
+#   - financial_execution_enabled stays false
+#   - .env.production is never modified or committed
 # =============================================================================
 
 set -euo pipefail
@@ -38,248 +50,404 @@ COMPOSE_FILE="$PROJ/docker-compose.production.yml"
 ENV_FILE="$PROJ/backend/.env.production"
 TARGET_COMMIT="0b469c6"
 BACKEND_CONTAINER="bank-backend-1"
+BACKUP=""          # set after backup is created; used by rollback trap
+BACKEND_RECREATED=false   # set to true after 'docker compose up' runs
 
-# Replace with an inbox you can check before running this script.
 TEST_EMAIL="${SMTP_TEST_RECIPIENT:-}"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-fail() { echo ""; echo "STOP: $*"; echo "No changes have been made beyond this point."; exit 1; }
-ok()   { echo "  OK: $*"; }
-section() { echo ""; echo "══════════════════════════════════════════════"; echo "  $*"; echo "══════════════════════════════════════════════"; }
+fail() {
+    local msg="$*"
+    echo ""
+    echo "STOP: $msg"
+    if [[ "$BACKEND_RECREATED" == "true" ]]; then
+        echo "NOTE: The backend container was already recreated before this failure."
+        echo "      The rollback trap will restore the previous compose file and recreate the backend."
+    else
+        echo "NOTE: The backend container was NOT yet recreated. No production service was changed."
+    fi
+    exit 1
+}
+ok()      { echo "  OK: $*"; }
+section() {
+    echo ""
+    echo "══════════════════════════════════════════════"
+    echo "  $*"
+    echo "══════════════════════════════════════════════"
+}
 
 # ── Require test recipient ────────────────────────────────────────────────────
 if [[ -z "$TEST_EMAIL" ]]; then
-  echo ""
-  echo "ERROR: Set SMTP_TEST_RECIPIENT before running this script."
-  echo ""
-  echo "  export SMTP_TEST_RECIPIENT=you@yourdomain.com"
-  echo "  bash deploy_scripts/deploy_smtp_egress.sh"
-  echo ""
-  exit 1
+    echo ""
+    echo "ERROR: Set SMTP_TEST_RECIPIENT before running."
+    echo ""
+    echo "  export SMTP_TEST_RECIPIENT=you@yourdomain.com"
+    echo "  bash deploy_scripts/deploy_smtp_egress.sh"
+    echo ""
+    exit 1
 fi
 
-# ─────────────────────────────────────────────────────────────────────────────
-section "1. BACKUP CURRENT COMPOSE FILE"
-# ─────────────────────────────────────────────────────────────────────────────
 cd "$PROJ"
-TS=$(date -u +%Y%m%dT%H%MZ)
-BACKUP="$COMPOSE_FILE.bak.$TS"
-cp "$COMPOSE_FILE" "$BACKUP"
-ok "Backed up to: $BACKUP"
 
-# ─────────────────────────────────────────────────────────────────────────────
-section "2. PULL COMMIT $TARGET_COMMIT"
-# ─────────────────────────────────────────────────────────────────────────────
-git fetch origin
-REMOTE_COMMIT=$(git rev-parse "origin/master")
-LOCAL_SHORT="${REMOTE_COMMIT:0:7}"
+# ── Compose network validator (used before and after pull) ────────────────────
+validate_compose_networks() {
+    local label="$1"
+    python3 - "$COMPOSE_FILE" <<'PYEOF'
+import sys, yaml
 
-# Download the specific file from GitHub — does not alter git checkout
-curl -sL --fail \
-  "https://raw.githubusercontent.com/stsworkbox/Capital-Premium-Financing-Inc/${TARGET_COMMIT}/docker-compose.production.yml" \
-  -o "$COMPOSE_FILE"
-ok "docker-compose.production.yml updated from commit $TARGET_COMMIT"
-
-# ─────────────────────────────────────────────────────────────────────────────
-section "3. VERIFY EGRESS NETWORK IN COMPOSE FILE"
-# ─────────────────────────────────────────────────────────────────────────────
-if ! grep -q "egress" "$COMPOSE_FILE"; then
-  fail "egress network not found in $COMPOSE_FILE after pull — aborting"
-fi
-ok "egress network present in compose file"
-
-# Confirm backend is on [private, egress]
-if ! grep -A2 "backend:" "$COMPOSE_FILE" | grep -q "egress" 2>/dev/null; then
-  # grep with context approach
-  python3 -c "
-import yaml, sys
-with open('$COMPOSE_FILE') as f:
+path = sys.argv[1]
+with open(path) as f:
     c = yaml.safe_load(f)
-nets = c.get('services',{}).get('backend',{}).get('networks',[])
-if 'egress' not in nets:
-    print('FAIL: backend.networks does not include egress:', nets)
-    sys.exit(1)
-print('backend.networks:', nets)
-" || fail "backend service is not attached to egress network"
-fi
-ok "backend attached to [private, egress]"
 
-# Confirm database is on [private] only
+services = c.get("services", {})
+errors = []
+
+def nets(svc):
+    n = services.get(svc, {}).get("networks", [])
+    # networks can be a list or a dict
+    return list(n) if isinstance(n, list) else list(n.keys())
+
+backend_nets  = nets("backend")
+database_nets = nets("database")
+frontend_nets = nets("frontend")
+
+# backend must be on private AND egress
+if "private" not in backend_nets:
+    errors.append(f"backend.networks missing 'private': {backend_nets}")
+if "egress" not in backend_nets:
+    errors.append(f"backend.networks missing 'egress': {backend_nets}")
+
+# database must be on private ONLY — not egress
+if "private" not in database_nets:
+    errors.append(f"database.networks missing 'private': {database_nets}")
+if "egress" in database_nets:
+    errors.append(f"database.networks must NOT include 'egress': {database_nets}")
+
+# frontend must be on private AND proxy (unchanged)
+if "private" not in frontend_nets:
+    errors.append(f"frontend.networks missing 'private': {frontend_nets}")
+if "proxy" not in frontend_nets:
+    errors.append(f"frontend.networks missing 'proxy': {frontend_nets}")
+if "egress" in frontend_nets:
+    errors.append(f"frontend.networks must NOT include 'egress': {frontend_nets}")
+
+# egress network definition must exist and not be internal
+net_defs = c.get("networks", {})
+if "egress" not in net_defs:
+    errors.append("networks.egress definition missing from compose file")
+else:
+    if net_defs["egress"].get("internal") is True:
+        errors.append("networks.egress must NOT be internal:true")
+
+print(f"  backend  networks: {backend_nets}")
+print(f"  database networks: {database_nets}")
+print(f"  frontend networks: {frontend_nets}")
+
+if errors:
+    for e in errors:
+        print(f"  VALIDATION FAIL: {e}")
+    sys.exit(1)
+
+print("  All network assignments are correct.")
+PYEOF
+    local rc=$?
+    if [[ $rc -ne 0 ]]; then
+        fail "Compose network validation failed ($label) — see output above"
+    fi
+    ok "Compose network validation passed ($label)"
+}
+
+# ── Rollback trap ─────────────────────────────────────────────────────────────
+# Installed after the backup is created (step 2).  Fires on EXIT with non-zero
+# status only after the backend has been recreated (BACKEND_RECREATED=true).
+# Never restarts the database or frontend.
+rollback_on_failure() {
+    local exit_code=$?
+    if [[ $exit_code -eq 0 ]]; then
+        return
+    fi
+    if [[ "$BACKEND_RECREATED" != "true" ]]; then
+        return
+    fi
+    if [[ -z "$BACKUP" ]] || [[ ! -f "$BACKUP" ]]; then
+        echo ""
+        echo "ROLLBACK: backup file not found at '$BACKUP' — manual intervention required"
+        return
+    fi
+    echo ""
+    echo "══════════════════════════════════════════════"
+    echo "  AUTOMATIC ROLLBACK (backend only)"
+    echo "══════════════════════════════════════════════"
+    echo "Restoring compose file from: $BACKUP"
+    cp "$BACKUP" "$COMPOSE_FILE"
+    echo "Recreating backend from previous compose configuration..."
+    docker compose --env-file "$ENV_FILE" \
+        -f "$COMPOSE_FILE" \
+        up -d --no-deps --force-recreate backend 2>&1 || \
+        echo "WARNING: Rollback recreate failed — check container status manually"
+    echo "Rollback complete. Database and frontend were not touched."
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+section "1. PRE-DEPLOYMENT COMPOSE VALIDATION (current file, before any change)"
+# ─────────────────────────────────────────────────────────────────────────────
+# This runs against the file already on disk.  The current production file
+# does NOT yet have egress, so we only check that the file is parseable and
+# the database is on private-only.  Full network validation runs after pull.
+[[ -f "$COMPOSE_FILE" ]] || fail "Compose file not found at $COMPOSE_FILE"
 python3 -c "
 import yaml, sys
 with open('$COMPOSE_FILE') as f:
     c = yaml.safe_load(f)
-nets = c.get('services',{}).get('database',{}).get('networks',[])
-if 'egress' in nets:
-    print('FAIL: database.networks includes egress — database must stay private:', nets)
+db_nets = c.get('services',{}).get('database',{}).get('networks',[])
+db_nets = list(db_nets) if isinstance(db_nets, list) else list(db_nets.keys())
+print('  Current database.networks:', db_nets)
+if 'egress' in db_nets:
+    print('  ERROR: database already attached to egress — investigate')
     sys.exit(1)
-print('database.networks:', nets)
-" || fail "database service incorrectly attached to egress"
-ok "database attached to [private] only — isolated"
+print('  Current compose file is parseable and database is not on egress.')
+" || fail "Pre-deployment compose check failed"
+ok "Pre-deployment compose check passed"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "4. VERIFY .env.production EXISTS AND PASSWORD IS NOT A PLACEHOLDER"
+section "2. BACKUP CURRENT COMPOSE FILE"
+# ─────────────────────────────────────────────────────────────────────────────
+TS=$(date -u +%Y%m%dT%H%MZ)
+BACKUP="${COMPOSE_FILE}.bak.${TS}"
+cp "$COMPOSE_FILE" "$BACKUP"
+ok "Backed up to: $BACKUP"
+
+# Install rollback trap now that BACKUP path is set.
+trap rollback_on_failure EXIT
+
+# ─────────────────────────────────────────────────────────────────────────────
+section "3. PULL docker-compose.production.yml FROM COMMIT $TARGET_COMMIT"
+# ─────────────────────────────────────────────────────────────────────────────
+# We fetch only the compose file from the specific commit.
+# This does NOT alter the git working tree or HEAD.
+# The script itself lives at 7f7bfd8; the compose change is at 0b469c6.
+# Both are on origin/master — 7f7bfd8 is a later commit that adds this script.
+# We pin to 0b469c6 for the compose file to deploy exactly the reviewed change.
+curl -sL --fail \
+    "https://raw.githubusercontent.com/stsworkbox/Capital-Premium-Financing-Inc/${TARGET_COMMIT}/docker-compose.production.yml" \
+    -o "$COMPOSE_FILE"
+ok "docker-compose.production.yml fetched from commit $TARGET_COMMIT"
+
+# ─────────────────────────────────────────────────────────────────────────────
+section "4. POST-PULL COMPOSE NETWORK VALIDATION"
+# ─────────────────────────────────────────────────────────────────────────────
+# Full validation: backend on [private,egress], database on [private] only,
+# frontend on [private,proxy], egress network defined and not internal.
+validate_compose_networks "post-pull"
+
+# ─────────────────────────────────────────────────────────────────────────────
+section "5. VERIFY .env.production — FILE EXISTS, PASSWORD NOT A PLACEHOLDER"
 # ─────────────────────────────────────────────────────────────────────────────
 [[ -f "$ENV_FILE" ]] || fail ".env.production not found at $ENV_FILE"
 
-MAIL_PW=$(grep "^MAIL_PASSWORD=" "$ENV_FILE" | cut -d= -f2- || true)
-if [[ -z "$MAIL_PW" ]]; then
-  fail "MAIL_PASSWORD is not set in $ENV_FILE"
+# Read password into variable; check it; unset immediately.
+MAIL_PW_CHECK=$(grep "^MAIL_PASSWORD=" "$ENV_FILE" | cut -d= -f2- || true)
+if [[ -z "$MAIL_PW_CHECK" ]]; then
+    unset MAIL_PW_CHECK
+    fail "MAIL_PASSWORD is empty in $ENV_FILE"
 fi
-if echo "$MAIL_PW" | grep -qiE "^REPLACE_|^replace|^your-|^YOUR_|^smtp\.yourprovider"; then
-  fail "MAIL_PASSWORD looks like a placeholder — set the real password in $ENV_FILE"
+if echo "$MAIL_PW_CHECK" | grep -qiE \
+    "^REPLACE_|^replace|^your[-_]|^YOUR_|^smtp\.yourprovider|^ENTER_|^<"; then
+    unset MAIL_PW_CHECK
+    fail "MAIL_PASSWORD looks like a placeholder — set the real mailbox password in $ENV_FILE"
 fi
+unset MAIL_PW_CHECK
 ok "MAIL_PASSWORD is set and is not a placeholder (value not shown)"
-unset MAIL_PW
+
+# Also confirm the other five MAIL fields are non-placeholder.
+for VAR in MAIL_FROM MAIL_SERVER MAIL_USERNAME; do
+    VAL=$(grep "^${VAR}=" "$ENV_FILE" | cut -d= -f2- || true)
+    if [[ -z "$VAL" ]] || echo "$VAL" | grep -qiE "^REPLACE_|^replace"; then
+        fail "$VAR is empty or still a placeholder in $ENV_FILE"
+    fi
+done
+ok "MAIL_FROM, MAIL_SERVER, MAIL_USERNAME all set in .env.production"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "5. VERIFY ALL MAIL_ VARIABLES ARE LOADED (password masked)"
+section "6. VERIFY MAIL_ VARIABLES LOAD INSIDE BACKEND CONTAINER IMAGE"
 # ─────────────────────────────────────────────────────────────────────────────
+# Runs a one-shot container from the existing backend image (no rebuild).
+# MAIL_PASSWORD is verified with a boolean check only — no characters are printed.
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  run --rm --no-deps backend \
-  python3 -c "
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps backend \
+    python3 -c "
 from app.core.config import settings
 import sys
 
-issues = []
-if not settings.MAIL_SERVER or 'REPLACE' in settings.MAIL_SERVER:
-    issues.append('MAIL_SERVER is not configured')
-if not settings.MAIL_USERNAME or 'REPLACE' in settings.MAIL_USERNAME:
-    issues.append('MAIL_USERNAME is not configured')
-if not settings.MAIL_FROM or 'REPLACE' in settings.MAIL_FROM:
-    issues.append('MAIL_FROM is not configured')
-if not settings.MAIL_PASSWORD or 'REPLACE' in settings.MAIL_PASSWORD:
-    issues.append('MAIL_PASSWORD is not configured')
+PLACEHOLDER_PREFIXES = ('REPLACE_', 'replace', 'your-', 'YOUR_', 'smtp.yourprovider')
 
-print('MAIL_SERVER  :', settings.MAIL_SERVER)
-print('MAIL_PORT    :', settings.MAIL_PORT)
-print('MAIL_USERNAME:', settings.MAIL_USERNAME)
-print('MAIL_FROM    :', settings.MAIL_FROM)
-print('MAIL_TLS     :', settings.MAIL_TLS)
-print('MAIL_SSL     :', settings.MAIL_SSL)
-pw = settings.MAIL_PASSWORD or ''
-print('MAIL_PASSWORD: ***' + (pw[-3:] if len(pw) >= 3 else '(short)'))
+def is_placeholder(v):
+    return not v or any(v.startswith(p) for p in PLACEHOLDER_PREFIXES)
+
+issues = []
+
+print('MAIL_SERVER           :', settings.MAIL_SERVER)
+print('MAIL_PORT             :', settings.MAIL_PORT)
+print('MAIL_USERNAME         :', settings.MAIL_USERNAME)
+print('MAIL_FROM             :', settings.MAIL_FROM)
+print('MAIL_TLS              :', settings.MAIL_TLS)
+print('MAIL_SSL              :', settings.MAIL_SSL)
+print('MAIL_PASSWORD configured:', bool(settings.MAIL_PASSWORD))
+
+if is_placeholder(settings.MAIL_SERVER):   issues.append('MAIL_SERVER is not configured')
+if is_placeholder(settings.MAIL_USERNAME): issues.append('MAIL_USERNAME is not configured')
+if is_placeholder(settings.MAIL_FROM):     issues.append('MAIL_FROM is not configured')
+if not settings.MAIL_PASSWORD or is_placeholder(settings.MAIL_PASSWORD):
+    issues.append('MAIL_PASSWORD is not configured')
+if settings.MAIL_SERVER != 'mail.privateemail.com':
+    issues.append(f'MAIL_SERVER expected mail.privateemail.com, got: {settings.MAIL_SERVER}')
+if str(settings.MAIL_PORT) != '587':
+    issues.append(f'MAIL_PORT expected 587, got: {settings.MAIL_PORT}')
+if not settings.MAIL_TLS:
+    issues.append('MAIL_TLS must be true for STARTTLS on port 587')
+if settings.MAIL_SSL:
+    issues.append('MAIL_SSL must be false when using STARTTLS')
 
 if issues:
     for i in issues:
-        print('MISSING:', i)
+        print('ISSUE:', i)
     sys.exit(1)
-print('All MAIL variables OK')
-" 2>&1 || fail "MAIL variable check failed — fix .env.production before continuing"
+
+print('All MAIL_ variables verified inside container.')
+" 2>&1 || fail "MAIL variable verification failed — fix .env.production then re-run"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "6. CREATE EGRESS NETWORK IF IT DOES NOT EXIST"
+section "7. CREATE EGRESS DOCKER NETWORK IF IT DOES NOT EXIST"
 # ─────────────────────────────────────────────────────────────────────────────
-# Docker Compose will create it automatically on 'up', but we create it
-# explicitly first so the recreate step is clean.
-COMPOSE_PROJECT=$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" \
-  config --format json 2>/dev/null | python3 -c "
-import json,sys; d=json.load(sys.stdin); print(d.get('name','bank'))
-" 2>/dev/null || echo "bank")
+# Compose names the network <project>_egress.  Derive the project name the
+# same way Compose does (from the 'name:' key or the directory name).
+COMPOSE_PROJECT=$(
+    python3 -c "
+import yaml, os
+with open('$COMPOSE_FILE') as f:
+    c = yaml.safe_load(f)
+name = c.get('name') or os.path.basename('$PROJ')
+print(name)
+" 2>/dev/null || basename "$PROJ"
+)
 EGRESS_NETWORK="${COMPOSE_PROJECT}_egress"
 
 if docker network inspect "$EGRESS_NETWORK" &>/dev/null; then
-  ok "Network $EGRESS_NETWORK already exists"
+    ok "Docker network $EGRESS_NETWORK already exists"
 else
-  docker network create --driver bridge "$EGRESS_NETWORK"
-  ok "Network $EGRESS_NETWORK created"
+    docker network create --driver bridge "$EGRESS_NETWORK"
+    ok "Docker network $EGRESS_NETWORK created"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "7. RECREATE BACKEND ONLY (database and frontend untouched)"
+section "8. RECREATE BACKEND ONLY (database and frontend are not touched)"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Current container status before recreate:"
+echo "Container status before recreate:"
 docker ps --format 'table {{.Names}}\t{{.Status}}' | grep -E "bank-|NAMES" || true
 
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  up -d --no-deps --force-recreate backend 2>&1
+    -f "$COMPOSE_FILE" \
+    up -d --no-deps --force-recreate backend 2>&1
+
+BACKEND_RECREATED=true
+ok "Backend container recreated (rollback trap is now active)"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "8. WAIT FOR BACKEND HEALTH CHECK"
+section "9. WAIT FOR BACKEND HEALTH CHECK (up to 90 seconds)"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Waiting for backend to become healthy (up to 90 seconds)..."
 for i in $(seq 1 18); do
-  HEALTH=$(docker inspect --format='{{.State.Health.Status}}' "$BACKEND_CONTAINER" 2>/dev/null || echo "unknown")
-  echo "  attempt $i/18: $HEALTH"
-  if [[ "$HEALTH" == "healthy" ]]; then
-    ok "Backend is healthy"
-    break
-  fi
-  if [[ $i -eq 18 ]]; then
-    echo ""
-    echo "Backend logs (last 30 lines):"
-    docker logs "$BACKEND_CONTAINER" --tail=30 2>&1 | grep -v "PASSWORD\|SECRET\|TOKEN" || true
-    fail "Backend did not become healthy after 90 seconds"
-  fi
-  sleep 5
+    HEALTH=$(docker inspect --format='{{.State.Health.Status}}' \
+        "$BACKEND_CONTAINER" 2>/dev/null || echo "unknown")
+    echo "  attempt $i/18: $HEALTH"
+    if [[ "$HEALTH" == "healthy" ]]; then
+        ok "Backend is healthy"
+        break
+    fi
+    if [[ $i -eq 18 ]]; then
+        echo ""
+        echo "Backend startup logs (last 40 lines, secrets filtered):"
+        docker logs "$BACKEND_CONTAINER" --tail=40 2>&1 \
+            | grep -v "PASSWORD\|SECRET\|TOKEN\|DATABASE_URL\|POSTGRES_" || true
+        fail "Backend did not become healthy after 90 seconds — rollback will fire"
+    fi
+    sleep 5
 done
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "9. TEST DNS, TCP, STARTTLS, SMTP AUTH FROM CONTAINER"
+section "10. TEST DNS, TCP, STARTTLS, SMTP AUTH FROM INSIDE CONTAINER"
 # ─────────────────────────────────────────────────────────────────────────────
+# Each layer is tested and reported independently so failures are unambiguous.
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  run --rm --no-deps backend \
-  python3 -c "
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps backend \
+    python3 -c "
 import socket, smtplib, os, sys
 
-host = os.environ['MAIL_SERVER']
-port = int(os.environ['MAIL_PORT'])
-user = os.environ['MAIL_USERNAME']
-pw   = os.environ['MAIL_PASSWORD']
-passed = []
-failed = []
+host  = os.environ['MAIL_SERVER']
+port  = int(os.environ['MAIL_PORT'])
+user  = os.environ['MAIL_USERNAME']
+pw    = os.environ['MAIL_PASSWORD']
+steps = []
+abort = False
 
-# DNS
+# 1. DNS
 try:
     ip = socket.gethostbyname(host)
-    passed.append(f'DNS OK: {host} -> {ip}')
+    steps.append(f'DNS  OK : {host} -> {ip}')
 except Exception as e:
-    failed.append(f'DNS FAIL: {e}')
+    steps.append(f'DNS  FAIL: {e}')
+    abort = True
 
-# TCP
-try:
-    s = socket.create_connection((host, port), timeout=15)
-    s.close()
-    passed.append(f'TCP OK: connected to {host}:{port}')
-except Exception as e:
-    failed.append(f'TCP FAIL: {e}')
+# 2. TCP (only attempt if DNS resolved)
+if not abort:
+    try:
+        s = socket.create_connection((host, port), timeout=15)
+        s.close()
+        steps.append(f'TCP  OK : connected to {host}:{port}')
+    except Exception as e:
+        steps.append(f'TCP  FAIL: {e}')
+        abort = True
 
-# SMTP
-try:
-    srv = smtplib.SMTP(host, port, timeout=30)
-    srv.ehlo()
-    srv.starttls()
-    srv.ehlo()
-    passed.append('STARTTLS OK')
-    srv.login(user, pw)
-    passed.append('AUTH OK')
-    srv.quit()
-    passed.append('SMTP TEST PASSED')
-except smtplib.SMTPAuthenticationError as e:
-    failed.append(f'AUTH FAIL — wrong credentials: {e.smtp_code}')
-except smtplib.SMTPConnectError as e:
-    failed.append(f'CONNECT FAIL: {e}')
-except Exception as e:
-    failed.append(f'SMTP FAIL ({type(e).__name__}): {e}')
+# 3. SMTP: STARTTLS then login (only attempt if TCP succeeded)
+if not abort:
+    try:
+        srv = smtplib.SMTP(host, port, timeout=30)
+        srv.ehlo()
+        srv.starttls()
+        srv.ehlo()
+        steps.append('TLS  OK : STARTTLS established')
+        srv.login(user, pw)
+        steps.append('AUTH OK : SMTP login succeeded')
+        srv.quit()
+        steps.append('SMTP OK : connection closed cleanly')
+    except smtplib.SMTPAuthenticationError as e:
+        steps.append(f'AUTH FAIL: wrong credentials (code {e.smtp_code}) — re-check MAIL_PASSWORD')
+        abort = True
+    except smtplib.SMTPConnectError as e:
+        steps.append(f'TLS  FAIL: could not connect — {e}')
+        abort = True
+    except Exception as e:
+        steps.append(f'SMTP FAIL: {type(e).__name__}: {e}')
+        abort = True
 
-for m in passed: print(m)
-for m in failed: print(m)
-if failed: sys.exit(1)
-" 2>&1 || fail "SMTP connectivity test failed — see output above"
+for s in steps:
+    print(s)
+
+if abort:
+    sys.exit(1)
+" 2>&1 || fail "SMTP test failed — check output above; rollback will fire"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "10. SEND CONTROLLED TEST EMAIL"
+section "11. SEND CONTROLLED TEST EMAIL"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Sending test email to: $TEST_EMAIL"
+echo "Sending SMTP delivery test to: $TEST_EMAIL"
 
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  run --rm --no-deps backend \
-  python3 -c "
-import smtplib, os, sys
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps backend \
+    python3 -c "
+import smtplib, os
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -296,16 +464,16 @@ msg['From']    = f'DBDA Enterprises LLC <{sender}>'
 msg['To']      = recipient
 msg.attach(MIMEText(
     'This is a controlled delivery test from the DBDA Banking platform.\n\n'
-    'If you received this, SMTP is working correctly from the backend container.\n\n'
+    'If you received this, SMTP is confirmed working from the backend container.\n\n'
     '— DBDA Enterprises LLC',
     'plain', 'utf-8'
 ))
 msg.attach(MIMEText(
-    '<html><body style=\"font-family:sans-serif;\">'
-    '<h2>DBDA Banking SMTP Test</h2>'
+    '<html><body style=\"font-family:sans-serif;padding:24px;\">'
+    '<h2 style=\"color:#0f172a\">DBDA Banking — SMTP Delivery Test</h2>'
     '<p>This is a controlled delivery test from the DBDA Banking platform.</p>'
-    '<p>If you received this, SMTP is working correctly from the backend container.</p>'
-    '<p style=\"color:#6b7280;font-size:12px;\">DBDA Enterprises LLC — Demonstration platform.</p>'
+    '<p>If you received this, SMTP is confirmed working from the backend container.</p>'
+    '<p style=\"color:#94a3b8;font-size:12px;\">DBDA Enterprises LLC — Demonstration platform. No real funds are transferred.</p>'
     '</body></html>',
     'html', 'utf-8'
 ))
@@ -315,141 +483,134 @@ srv.ehlo(); srv.starttls(); srv.ehlo()
 srv.login(user, pw)
 srv.sendmail(sender, [recipient], msg.as_string())
 srv.quit()
-print(f'Test email accepted by SMTP server for delivery to {recipient}')
-print('CHECK YOUR INBOX (and spam folder) to confirm actual receipt.')
-" 2>&1 || fail "Test email send failed — see output above"
+print(f'SMTP server accepted message for delivery to {recipient}')
+" 2>&1 || fail "Test email was rejected — check SMTP output above; rollback will fire"
 
-echo ""
-echo "  *** Pause here and check the inbox for $TEST_EMAIL ***"
-echo "  Expected: From: DBDA Enterprises LLC <bank.support@dbdaenterprisesllc.com>"
-echo "  Expected: Subject: DBDA Banking — SMTP Delivery Test"
-echo ""
+echo "  Expected in inbox: From: DBDA Enterprises LLC <bank.support@dbdaenterprisesllc.com>"
+echo "  Expected subject : DBDA Banking — SMTP Delivery Test"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "11. TEST REGISTRATION VERIFICATION EMAIL PATH"
+section "12. TEST REGISTRATION VERIFICATION EMAIL CODE PATH"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Exercising the registration email code path (token is never printed)..."
-
+# Uses a synthetic token — no user record is created or modified.
+# The token is never printed.
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  run --rm --no-deps backend \
-  python3 -c "
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps backend \
+    python3 -c "
 import os, sys
-os.environ.setdefault('ENVIRONMENT', 'production')
-
 from app.utils.email import send_welcome_email_with_verification
-from app.core.config import settings
 
-# Use a synthetic token — does not create any user record.
-# The token value is only passed to the email function and never printed.
-test_token = 'smoketest-verification-token-' + os.urandom(8).hex()
-recipient  = '$TEST_EMAIL'
+synthetic_token = 'smoketest-verify-' + os.urandom(8).hex()
+recipient       = '$TEST_EMAIL'
 
 try:
-    send_welcome_email_with_verification(recipient, 'TestUser', test_token)
-    print(f'Verification email accepted by SMTP server for {recipient}')
+    send_welcome_email_with_verification(recipient, 'DeliveryTest', synthetic_token)
+    print(f'Verification email accepted for {recipient}')
     print('Subject: Verify Your Email Address | DBDA Enterprises LLC')
-    print('NOTE: The link in this email contains a synthetic token and will not verify any account.')
+    print('NOTE: synthetic token — link will not verify any real account')
 except Exception as e:
     print(f'FAIL: {e}')
     sys.exit(1)
-" 2>&1 || fail "Verification email test failed"
+" 2>&1 || fail "Verification email code path failed — rollback will fire"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "12. TEST PASSWORD RESET EMAIL PATH"
+section "13. TEST PASSWORD RESET EMAIL CODE PATH"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Exercising the password reset email code path (token is never printed)..."
-
+# Uses a synthetic token — no password is changed.
+# The token is never printed.
 docker compose --env-file "$ENV_FILE" \
-  -f "$COMPOSE_FILE" \
-  run --rm --no-deps backend \
-  python3 -c "
+    -f "$COMPOSE_FILE" \
+    run --rm --no-deps backend \
+    python3 -c "
 import os, sys
 from app.utils.email import send_password_reset_email
 
-test_token = 'smoketest-reset-token-' + os.urandom(8).hex()
-recipient  = '$TEST_EMAIL'
+synthetic_token = 'smoketest-reset-' + os.urandom(8).hex()
+recipient       = '$TEST_EMAIL'
 
 try:
-    send_password_reset_email(recipient, 'TestUser', test_token)
-    print(f'Password reset email accepted by SMTP server for {recipient}')
+    send_password_reset_email(recipient, 'DeliveryTest', synthetic_token)
+    print(f'Password reset email accepted for {recipient}')
     print('Subject: Reset Your DBDA Banking Password')
-    print('NOTE: The link in this email contains a synthetic token and will not reset any password.')
+    print('NOTE: synthetic token — link will not reset any real password')
 except Exception as e:
     print(f'FAIL: {e}')
     sys.exit(1)
-" 2>&1 || fail "Password reset email test failed"
+" 2>&1 || fail "Password reset email code path failed — rollback will fire"
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "13. PRODUCTION HEALTH CHECK"
+section "14. PRODUCTION HEALTH CHECK"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Internal health check:"
+echo "Internal health (direct to container):"
 docker exec "$BACKEND_CONTAINER" \
-  python3 -c "import urllib.request,json; \
-    r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=5); \
-    d=json.loads(r.read()); \
-    print('status:', d.get('status','?')); \
-    print('banking_mode:', d.get('banking_mode','?')); \
-    print('financial_execution_enabled:', d.get('financial_execution_enabled','?'))" 2>&1
+    python3 -c "
+import urllib.request, json
+r = urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)
+d = json.loads(r.read())
+print('  status                   :', d.get('status', '?'))
+print('  banking_mode             :', d.get('banking_mode', '?'))
+print('  financial_execution_enabled:', d.get('financial_execution_enabled', '?'))
+" 2>&1
 
 echo ""
-echo "Public health check:"
+echo "Public health (via Nginx Proxy Manager):"
 curl -sf --max-time 15 "https://bank.dbdaenterprisesllc.com/api/v1/health" \
-  | python3 -m json.tool 2>&1 || echo "Public health check failed — check Nginx Proxy Manager"
+    | python3 -m json.tool 2>&1 \
+    || echo "  WARNING: public health check did not respond — Nginx Proxy Manager may need attention"
 
 echo ""
-echo "Confirming financial_execution_enabled is false:"
 FEE=$(curl -sf --max-time 15 "https://bank.dbdaenterprisesllc.com/api/v1/health" \
-  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('financial_execution_enabled'))" \
-  2>/dev/null || echo "unknown")
+    | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('financial_execution_enabled','unknown'))" \
+    2>/dev/null || echo "unknown")
 if [[ "$FEE" == "False" ]] || [[ "$FEE" == "false" ]]; then
-  ok "financial_execution_enabled is false"
+    ok "financial_execution_enabled is false"
 else
-  echo "WARNING: financial_execution_enabled = $FEE — investigate before proceeding"
+    echo "  WARNING: financial_execution_enabled = $FEE — investigate"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "14. BACKEND LOG CHECK"
+section "15. BACKEND LOG CHECK (last 30 lines, secrets filtered)"
 # ─────────────────────────────────────────────────────────────────────────────
-echo "Recent backend log lines (secrets filtered):"
 docker logs "$BACKEND_CONTAINER" --tail=30 2>&1 \
-  | grep -v "PASSWORD\|SECRET\|TOKEN\|DATABASE_URL\|POSTGRES_" \
-  | tail -30
+    | grep -v "PASSWORD\|SECRET\|TOKEN\|DATABASE_URL\|POSTGRES_" \
+    | tail -30
 
 # ─────────────────────────────────────────────────────────────────────────────
-section "15. CONTAINER STATUS"
+section "16. CONTAINER STATUS"
 # ─────────────────────────────────────────────────────────────────────────────
 docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.RunningFor}}'
 
+# Disarm the rollback trap — all steps passed.
+trap - EXIT
+
 # ─────────────────────────────────────────────────────────────────────────────
-section "ROLLBACK PROCEDURE (if needed)"
+section "ROLLBACK COMMAND (keep this output)"
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
-echo "To roll back this change:"
-echo ""
-echo "  cp $BACKUP $COMPOSE_FILE"
-echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE \\"
+echo "  cp \"$BACKUP\" \"$COMPOSE_FILE\""
+echo "  docker compose --env-file \"$ENV_FILE\" -f \"$COMPOSE_FILE\" \\"
 echo "    up -d --no-deps --force-recreate backend"
 echo ""
-echo "This restores the original compose file and recreates the backend."
-echo "The database, volumes, and customer data are unaffected by either direction."
-echo ""
+echo "  This restores the pre-deployment compose file and recreates only the backend."
+echo "  The database container, volumes, and all customer data are not affected."
 
 # ─────────────────────────────────────────────────────────────────────────────
 section "DEPLOYMENT COMPLETE"
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
-echo "Commit deployed : $TARGET_COMMIT"
-echo "Compose backup  : $BACKUP"
-echo "Test emails sent to: $TEST_EMAIL"
+echo "  Compose commit deployed : $TARGET_COMMIT"
+echo "  Compose backup          : $BACKUP"
+echo "  Test emails sent to     : $TEST_EMAIL"
 echo ""
-echo "CONFIRM:"
-echo "  1. Check $TEST_EMAIL inbox for three emails:"
-echo "     a. DBDA Banking — SMTP Delivery Test"
-echo "     b. Verify Your Email Address | DBDA Enterprises LLC"
-echo "     c. Reset Your DBDA Banking Password"
-echo "  2. All three should be From: DBDA Enterprises LLC <bank.support@dbdaenterprisesllc.com>"
-echo "  3. Check spam folder if not in inbox."
+echo "CONFIRM INBOX RECEIPT:"
+echo "  Check $TEST_EMAIL for three emails:"
+echo "    1. DBDA Banking — SMTP Delivery Test"
+echo "    2. Verify Your Email Address | DBDA Enterprises LLC"
+echo "    3. Reset Your DBDA Banking Password"
+echo "  All three should show:"
+echo "    From: DBDA Enterprises LLC <bank.support@dbdaenterprisesllc.com>"
+echo "  Check spam if not in inbox."
 echo ""
-echo "If all three arrive, email is confirmed working end-to-end."
-echo "If any are missing, run: docker logs $BACKEND_CONTAINER 2>&1 | grep -i 'mail\|smtp\|email'"
+echo "  If any email is missing:"
+echo "    docker logs $BACKEND_CONTAINER 2>&1 | grep -i 'mail\\|smtp\\|email\\|sent\\|failed'"
