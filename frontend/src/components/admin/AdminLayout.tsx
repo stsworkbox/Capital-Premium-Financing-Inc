@@ -8,6 +8,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { useAuth } from '@/context/AuthContext'
 import { cn, getInitials } from '@/lib/utils'
+import DbdaLogo from '@/components/ui/DbdaLogo'
 
 const navItems = [
   { label: 'Dashboard',    to: '/admin',              icon: Squares2X2Icon,  end: true },
@@ -46,14 +47,8 @@ export default function AdminLayout() {
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-3 px-5 py-6 border-b border-white/10 flex-shrink-0">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-gold-500 to-gold-600 flex items-center justify-center flex-shrink-0">
-          <span className="text-brand-900 font-bold text-base font-display">A</span>
-        </div>
-        <div>
-          <p className="text-white font-bold text-sm leading-tight">Admin Portal</p>
-          <p className="text-gold-400 text-xs leading-tight">DBDA Enterprises LLC</p>
-        </div>
+      <div className="flex items-center gap-3 px-5 py-5 border-b border-white/10 flex-shrink-0">
+        <DbdaLogo className="h-10 w-auto" alt="DBDA Enterprises LLC Admin" />
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1">

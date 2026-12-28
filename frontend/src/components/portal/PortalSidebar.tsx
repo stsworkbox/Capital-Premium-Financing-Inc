@@ -9,6 +9,7 @@ import {
 import { useAuth } from '@/context/AuthContext'
 import { usePortal } from '@/context/PortalContext'
 import { cn, getInitials } from '@/lib/utils'
+import DbdaLogo from '@/components/ui/DbdaLogo'
 
 const navItems = [
   { label: 'Dashboard',      to: '/portal',               icon: Squares2X2Icon,          end: true },
@@ -35,24 +36,14 @@ export default function PortalSidebar({ mobileOpen, onMobileClose }: Props) {
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
       {/* Logo */}
-      <div className={cn('flex items-center gap-3 px-5 py-5 border-b border-white/8 flex-shrink-0', sidebarCollapsed && 'justify-center px-3')}>
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 border border-gold-500/30"
-          style={{ background: 'rgba(201,168,76,0.12)' }}>
-          <svg width="18" height="18" viewBox="0 0 22 22" fill="none">
-            <path d="M16.5 7C15 5 13 4 11 4C7.13 4 4 7.13 4 11C4 14.87 7.13 18 11 18C13 18 15 17 16.5 15" stroke="#C9A84C" strokeWidth="2.5" strokeLinecap="round"/>
-            <rect x="9"  y="9"  width="2" height="4" rx="0.5" fill="white" opacity="0.9"/>
-            <rect x="12" y="8"  width="2" height="5" rx="0.5" fill="white" opacity="0.9"/>
-            <rect x="15" y="7"  width="2" height="6" rx="0.5" fill="white" opacity="0.9"/>
-          </svg>
-        </div>
-        <AnimatePresence>
-          {!sidebarCollapsed && (
-            <motion.div initial={{ opacity:0, width:0 }} animate={{ opacity:1, width:'auto' }} exit={{ opacity:0, width:0 }} transition={{ duration:0.2 }} className="overflow-hidden">
-              <p className="text-white font-bold text-sm tracking-wide font-display leading-tight whitespace-nowrap">DBDA</p>
-              <p className="text-[9px] font-semibold tracking-[0.15em] uppercase text-gold-400 leading-tight whitespace-nowrap">Enterprises LLC</p>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      <div className={cn('flex items-center gap-3 px-4 py-4 border-b border-white/8 flex-shrink-0', sidebarCollapsed && 'justify-center px-3')}>
+        {sidebarCollapsed ? (
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <DbdaLogo className="h-9 w-auto" alt="DBDA" />
+          </div>
+        ) : (
+          <DbdaLogo className="h-9 w-auto" alt="DBDA Enterprises LLC" />
+        )}
       </div>
 
       {/* Nav */}

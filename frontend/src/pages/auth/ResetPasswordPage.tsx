@@ -33,14 +33,20 @@ export default function ResetPasswordPage() {
       return
     }
     try {
-      await authService.resetPassword({ ...data, token })
+      await authService.resetPassword({ token, new_password: data.password, confirm_password: data.confirm_password })
       setSuccess(true)
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { detail?: string } } }
+      const error = err as { response?: { data?: { detail?: unknown } } }
       const detail = error?.response?.data?.detail
-      setServerError(
-        typeof detail === 'string' ? detail : 'Reset failed. The link may have expired.',
-      )
+      if (Array.isArray(detail)) {
+        // FastAPI 422 validation error — show first message
+        const first = (detail as { msg?: string }[])[0]
+        setServerError(first?.msg ?? 'Password reset failed. Please try again.')
+      } else {
+        setServerError(
+          typeof detail === 'string' ? detail : 'Reset failed. The link may have expired.',
+        )
+      }
     }
   }
 

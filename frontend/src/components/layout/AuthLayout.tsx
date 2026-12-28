@@ -1,5 +1,6 @@
 import { Link, Outlet } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import DbdaLogo from '@/components/ui/DbdaLogo'
 
 const features = [
   { stat: 'Secure', label: 'Account access' },
@@ -29,21 +30,8 @@ export default function AuthLayout() {
 
         {/* Logo */}
         <div className="relative z-10">
-          <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-11 h-11 rounded-2xl flex items-center justify-center border border-gold-500/30"
-              style={{ background:'rgba(201,168,76,0.12)' }}>
-              <svg width="24" height="24" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-                <path d="M16.5 7C15 5 13 4 11 4C7.13 4 4 7.13 4 11C4 14.87 7.13 18 11 18C13 18 15 17 16.5 15"
-                  stroke="#C9A84C" strokeWidth="2.5" strokeLinecap="round"/>
-                <rect x="9"  y="9"  width="2" height="4" rx="0.5" fill="white" opacity="0.9"/>
-                <rect x="12" y="8"  width="2" height="5" rx="0.5" fill="white" opacity="0.9"/>
-                <rect x="15" y="7"  width="2" height="6" rx="0.5" fill="white" opacity="0.9"/>
-              </svg>
-            </div>
-            <div>
-              <p className="font-bold text-white text-base tracking-wide font-display leading-tight">DBDA</p>
-              <p className="text-[10px] font-semibold tracking-[0.2em] uppercase text-gold-400 leading-tight">Enterprises LLC</p>
-            </div>
+          <Link to="/" className="inline-flex items-center" aria-label="DBDA Enterprises LLC — home">
+            <DbdaLogo className="h-14 w-auto" alt="DBDA Enterprises LLC" />
           </Link>
         </div>
 
@@ -90,19 +78,8 @@ export default function AuthLayout() {
       {/* Right panel — form */}
       <div className="flex flex-col min-h-screen lg:min-h-0 bg-gray-50">
         {/* Mobile logo bar */}
-        <div className="lg:hidden flex items-center gap-2.5 px-5 py-4 bg-brand-950 border-b border-brand-800">
-          <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center border border-gold-500/30">
-            <svg width="18" height="18" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-              <path d="M16.5 7C15 5 13 4 11 4C7.13 4 4 7.13 4 11C4 14.87 7.13 18 11 18C13 18 15 17 16.5 15" stroke="#C9A84C" strokeWidth="2.5" strokeLinecap="round"/>
-              <rect x="9" y="9" width="2" height="4" rx="0.5" fill="white" opacity="0.9"/>
-              <rect x="12" y="8" width="2" height="5" rx="0.5" fill="white" opacity="0.9"/>
-              <rect x="15" y="7" width="2" height="6" rx="0.5" fill="white" opacity="0.9"/>
-            </svg>
-          </div>
-          <div>
-            <p className="text-white font-bold text-sm leading-tight">DBDA</p>
-            <p className="text-gold-400 text-[9px] uppercase tracking-[0.15em] leading-tight">Enterprises LLC</p>
-          </div>
+        <div className="lg:hidden flex items-center gap-3 px-5 py-4 bg-brand-950 border-b border-brand-800">
+          <DbdaLogo className="h-9 w-auto" alt="DBDA Enterprises LLC" />
         </div>
 
         {/* Form area */}

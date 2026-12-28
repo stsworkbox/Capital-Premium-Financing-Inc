@@ -277,15 +277,16 @@ function OnboardingStatusBanner({
 
 // ── Account number formatting ─────────────────────────────────────────────────
 
-/** Format DBDA-DEMO-XXXXXXXXXXXX as a customer-readable account number.
- *  Strips the system prefix and groups the hex digits for readability.
- *  The raw identifier is preserved for API calls and clipboard copy. */
-function formatAccountNumber(identifier: string): string {
-  const hex = identifier.startsWith('DBDA-DEMO-')
-    ? identifier.slice('DBDA-DEMO-'.length)
-    : identifier
-  // Group into blocks of 4: XXXX XXXX XXXX
-  return hex.match(/.{1,4}/g)?.join(' · ') ?? hex
+/** Format a 12-digit account number as XXXX XXXX XXXX for display. */
+function formatAccountNumber(accountNumber: string): string {
+  // If we receive the old hex identifier (legacy), strip the prefix and display as-is.
+  if (accountNumber.startsWith('DBDA-DEMO-')) {
+    const hex = accountNumber.slice('DBDA-DEMO-'.length)
+    return hex.match(/.{1,4}/g)?.join(' · ') ?? hex
+  }
+  // 12-digit numeric: group as XXXX XXXX XXXX
+  const digits = accountNumber.replace(/\D/g, '')
+  return digits.match(/.{1,4}/g)?.join(' ') ?? accountNumber
 }
 
 // ── Professional Account Cards ────────────────────────────────────────────────
@@ -307,11 +308,9 @@ function CopyButton({ value }: { value: string }) {
   )
 }
 
-function platformRoutingNumber(id: string): string {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
-  return '0' + String(h % 100000000).padStart(8, '0')
-}
+/** Demonstration routing reference — not a real ABA routing number.
+ *  Displayed solely as a platform reference for demonstration purposes. */
+const DEMO_ROUTING_REFERENCE = '000000000'
 
 const CHECKING_FEATURES = [
   { label: 'Everyday account management', desc: 'Organise regular income, bills and daily purchases from one central account.' },
@@ -337,7 +336,6 @@ function AccountCard({
   holderName: string
 }) {
   const isChecking = acct.account_type === 'checking'
-  const routing = platformRoutingNumber(acct.account_identifier)
   const features = isChecking ? CHECKING_FEATURES : SAVINGS_FEATURES
 
   return (
@@ -411,17 +409,16 @@ function AccountCard({
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Account Number</dt>
             <dd className="mt-1 flex items-center font-mono text-sm font-medium text-gray-900 flex-wrap gap-1">
-              {formatAccountNumber(acct.account_identifier)}
-              <CopyButton value={acct.account_identifier} />
+              {formatAccountNumber(acct.account_number || acct.account_identifier)}
+              <CopyButton value={acct.account_number || acct.account_identifier} />
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Platform Reference</dt>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">Routing Reference</dt>
             <dd className="mt-1 font-mono text-sm font-medium text-gray-900 flex items-center flex-wrap gap-1">
-              {routing}
-              <CopyButton value={routing} />
+              {DEMO_ROUTING_REFERENCE}
             </dd>
-            <p className="mt-0.5 text-[10px] text-gray-400">Platform identifier — not a real routing number</p>
+            <p className="mt-0.5 text-[10px] text-gray-400">Demonstration reference only — not a real ABA routing number</p>
           </div>
         </dl>
       </div>
@@ -1240,7 +1237,7 @@ export default function DashboardPage() {
         <Card icon={BanknotesIcon} label="Available balance" value={money(overview.available_balance)} dark />
         <Card icon={LockClosedIcon} label="Reserved balance" value={money(overview.reserved_balance)} />
         <Card icon={ChartBarSquareIcon} label="Total credits" value={money(overview.total_simulated_credits)} />
-        <Card icon={IdentificationIcon} label="Account number" value={formatAccountNumber(overview.account_identifier)} mono />
+        <Card icon={IdentificationIcon} label="Account number" value={formatAccountNumber(overview.accounts[0]?.account_number || overview.account_identifier)} mono />
       </section>
 
       {/* Professional checking & savings account cards with details and comparison */}

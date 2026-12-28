@@ -302,6 +302,7 @@ class AccountSummary(BaseModel):
     account_id: str
     account_type: Literal["checking", "savings"]
     account_identifier: str
+    account_number: str
     available_balance: Decimal
     reserved_balance: Decimal
     total_simulated_credits: Decimal
@@ -332,6 +333,7 @@ class DemoCustomerAccountResponse(BaseModel):
     customer_email: str
     account_type: str
     account_identifier: str
+    account_number: str
     available_balance: Decimal
     reserved_balance: Decimal
     created_at: datetime

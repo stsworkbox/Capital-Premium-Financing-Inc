@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Bars3Icon, XMarkIcon, UserCircleIcon, ChevronDownIcon, ArrowRightOnRectangleIcon } from '@heroicons/react/24/outline'
 import { useAuth } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
+import DbdaLogo from '@/components/ui/DbdaLogo'
 
 const navLinks = [
   { label: 'Home',             to: '/',                    end: true },
@@ -44,44 +45,14 @@ export default function Navbar() {
       <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between">
 
         {/* Logo */}
-        <Link to="/" aria-label="DBDA Enterprises LLC" className="flex items-center gap-3 flex-shrink-0 group">
-          {/* Emblem */}
-          <div className="relative flex-shrink-0">
-            <div className={cn(
-              'w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300',
-              scrolled
-                ? 'bg-brand-950 shadow-navy'
-                : 'bg-white/15 backdrop-blur-sm border border-white/20 group-hover:bg-white/25',
-            )}>
-              {/* C letter styled to echo logo */}
-              <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-                <path d="M16.5 7C15 5 13 4 11 4C7.13 4 4 7.13 4 11C4 14.87 7.13 18 11 18C13 18 15 17 16.5 15"
-                  stroke="#C9A84C" strokeWidth="2.5" strokeLinecap="round"/>
-                {/* Mini bars matching logo */}
-                <rect x="9"  y="9"  width="2" height="4" rx="0.5" fill="white" opacity="0.9"/>
-                <rect x="12" y="8"  width="2" height="5" rx="0.5" fill="white" opacity="0.9"/>
-                <rect x="15" y="7"  width="2" height="6" rx="0.5" fill="white" opacity="0.9"/>
-              </svg>
-            </div>
-            {/* Gold dot accent */}
-            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-gold-500 border-2 border-white"/>
-          </div>
-
-          {/* Wordmark */}
-          <div className="hidden sm:flex flex-col leading-none">
-            <span className={cn(
-              'text-base font-bold tracking-wide transition-colors font-display',
-              scrolled ? 'text-brand-950' : 'text-white',
-            )}>
-              DBDA
-            </span>
-            <span className={cn(
-              'text-[10px] font-semibold tracking-[0.15em] uppercase transition-colors',
-              scrolled ? 'text-gold-600' : 'text-gold-400',
-            )}>
-              Online Banking
-            </span>
-          </div>
+        <Link to="/" aria-label="DBDA Enterprises LLC" className="flex items-center flex-shrink-0 group">
+          <DbdaLogo
+            className={cn(
+              'h-10 w-auto transition-all duration-300',
+              scrolled ? 'brightness-100' : 'brightness-110',
+            )}
+            alt="DBDA Enterprises LLC"
+          />
         </Link>
 
         {/* Desktop nav */}

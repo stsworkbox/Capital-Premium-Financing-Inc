@@ -22,6 +22,23 @@ def _demo_account_identifier() -> str:
     return f"DBDA-DEMO-{uuid.uuid4().hex[:12].upper()}"
 
 
+def _demo_account_number() -> str:
+    """Generate a unique 12-digit numeric account number.
+
+    Uses the first 10 digits of a UUID integer plus a simple Luhn-style
+    check digit so the number is visually distinct per account and always
+    exactly 12 digits long (zero-padded if needed).
+
+    The result is a plain string of 12 decimal digits, e.g. '482031957264'.
+    It is stored in the account_number column alongside the existing
+    account_identifier (which is kept for transfer lookups).
+    """
+    raw = str(uuid.uuid4().int)[:11].zfill(11)   # 11 digits, zero-padded
+    # Simple check digit: sum of digits mod 10
+    check = str(sum(int(d) for d in raw) % 10)
+    return raw + check                             # 12 digits total
+
+
 def _reference(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:14].upper()}"
 
@@ -112,6 +129,7 @@ class DemoAccount(Base):
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     account_type: Mapped[str] = mapped_column(String(16), nullable=False, default=AccountType.checking.value, index=True)
     account_identifier: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_demo_account_identifier, nullable=False)
+    account_number: Mapped[str] = mapped_column(String(12), unique=True, index=True, default=_demo_account_number, nullable=False)
     available_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"), nullable=False)
     reserved_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0.00"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

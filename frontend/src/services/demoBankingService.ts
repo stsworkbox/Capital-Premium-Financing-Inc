@@ -138,6 +138,7 @@ export type AccountSummary = {
   account_id: string
   account_type: 'checking' | 'savings'
   account_identifier: string
+  account_number: string
   available_balance: string
   reserved_balance: string
   total_simulated_credits: string

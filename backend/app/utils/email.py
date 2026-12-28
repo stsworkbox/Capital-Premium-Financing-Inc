@@ -1,6 +1,6 @@
 """
 Email utility — uses Python's built-in smtplib (no extra library required).
-In development (MAIL_SERVER not configured) emails are printed to the log instead.
+In development (MAIL_SERVER not configured) emails are logged instead of sent.
 """
 import smtplib
 import logging
@@ -11,35 +11,100 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Placeholder strings that indicate the .env.production file has not been
+# filled in with real SMTP credentials.  Any field matching these strings
+# is treated the same as an empty/unconfigured field.
+_PLACEHOLDER_PREFIXES = (
+    "REPLACE_",
+    "replace_",
+    "your-",
+    "YOUR_",
+    "example.",
+    "smtp.yourprovider",
+)
+
+
+def _is_placeholder(value: str) -> bool:
+    """Return True when a config value is still a template placeholder."""
+    if not value:
+        return True
+    return any(value.startswith(p) for p in _PLACEHOLDER_PREFIXES)
+
+
+def _smtp_configured() -> bool:
+    """Return True only when all four SMTP fields look like real values."""
+    return (
+        not _is_placeholder(settings.MAIL_SERVER)
+        and not _is_placeholder(settings.MAIL_USERNAME)
+        and not _is_placeholder(settings.MAIL_FROM)
+        and bool(settings.MAIL_PASSWORD)
+        and not _is_placeholder(settings.MAIL_PASSWORD)
+    )
+
 
 def _send(to_email: str, subject: str, html_body: str, text_body: str) -> None:
-    """Low-level send.  Falls back to console logging when SMTP is not configured."""
-    if not settings.MAIL_SERVER or not settings.MAIL_USERNAME:
+    """Low-level send. Falls back to console logging when SMTP is not configured."""
+    if not _smtp_configured():
         if settings.ENVIRONMENT.lower() in {"production", "prod"}:
-            raise RuntimeError("Email delivery is not configured.")
-        logger.info("Development email delivery is not configured; message to %s was not sent.", to_email)
+            logger.error(
+                "EMAIL NOT SENT to %s — SMTP is not configured. "
+                "Set MAIL_SERVER, MAIL_USERNAME, MAIL_FROM and MAIL_PASSWORD "
+                "in backend/.env.production with real values (not placeholder strings).",
+                to_email,
+            )
+            raise RuntimeError(
+                "SMTP credentials are not configured. "
+                "Update MAIL_SERVER, MAIL_USERNAME, MAIL_FROM and MAIL_PASSWORD "
+                "in backend/.env.production."
+            )
+        logger.info(
+            "Development: SMTP not configured — email to %s suppressed. "
+            "Subject: %s",
+            to_email, subject,
+        )
         return
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = settings.MAIL_FROM
+    msg["From"] = f"DBDA Enterprises LLC <{settings.MAIL_FROM}>"
     msg["To"] = to_email
-    msg.attach(MIMEText(text_body, "plain"))
-    msg.attach(MIMEText(html_body, "html"))
+    msg["X-Mailer"] = "DBDA Banking Platform"
+    msg.attach(MIMEText(text_body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     try:
         if settings.MAIL_SSL:
-            server = smtplib.SMTP_SSL(settings.MAIL_SERVER, settings.MAIL_PORT)
+            server = smtplib.SMTP_SSL(settings.MAIL_SERVER, settings.MAIL_PORT, timeout=30)
         else:
-            server = smtplib.SMTP(settings.MAIL_SERVER, settings.MAIL_PORT)
+            server = smtplib.SMTP(settings.MAIL_SERVER, settings.MAIL_PORT, timeout=30)
             if settings.MAIL_TLS:
+                server.ehlo()
                 server.starttls()
+                server.ehlo()
         server.login(settings.MAIL_USERNAME, settings.MAIL_PASSWORD)
-        server.sendmail(settings.MAIL_FROM, to_email, msg.as_string())
+        server.sendmail(settings.MAIL_FROM, [to_email], msg.as_string())
         server.quit()
-        logger.info("Email sent to %s", to_email)
+        logger.info("Email sent — to: %s  subject: %s", to_email, subject)
+    except smtplib.SMTPAuthenticationError:
+        logger.error(
+            "SMTP authentication failed for %s — check MAIL_USERNAME and MAIL_PASSWORD.",
+            settings.MAIL_SERVER,
+        )
+        raise
+    except smtplib.SMTPConnectError as exc:
+        logger.error(
+            "SMTP connection failed to %s:%s — %s",
+            settings.MAIL_SERVER, settings.MAIL_PORT, exc,
+        )
+        raise
+    except smtplib.SMTPRecipientsRefused as exc:
+        logger.error("SMTP recipient refused for %s — %s", to_email, exc)
+        raise
     except Exception as exc:
-        logger.error("Failed to send email to %s: %s", to_email, exc)
+        logger.error(
+            "Email to %s failed — server: %s  error: %s",
+            to_email, settings.MAIL_SERVER, exc,
+        )
         raise
 
 
