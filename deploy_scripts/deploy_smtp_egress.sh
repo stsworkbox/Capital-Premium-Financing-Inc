@@ -3,7 +3,7 @@
 # DBDA Banking — SMTP egress network deployment
 #
 # Compose change:  commit 0b469c6  (adds egress network to backend service)
-# Script lineage:  7f7bfd8 → 235c16b → bb61f94 → this commit
+# Script lineage:  7f7bfd8 → 235c16b → bb61f94 → 06a823c → f3e547d → this commit
 #                  (scripts are versioned separately from the compose change
 #                   they deploy; the compose file is always pulled from the
 #                   pinned commit 0b469c6 below)
@@ -377,12 +377,19 @@ section "3. PULL docker-compose.production.yml FROM COMMIT $TARGET_COMMIT"
 # ─────────────────────────────────────────────────────────────────────────────
 # We fetch only the compose file from the specific commit.
 # This does NOT alter the git working tree or HEAD.
-# The script itself lives at 7f7bfd8; the compose change is at 0b469c6.
-# Both are on origin/master — 7f7bfd8 is a later commit that adds this script.
-# We pin to 0b469c6 for the compose file to deploy exactly the reviewed change.
+# The script lineage is listed in the header; the compose change itself lives
+# at 0b469c6, which is also the pin used below so exactly the reviewed compose
+# change is deployed.
+# The download is ATOMIC: curl writes to a temp file and only a successful
+# download is moved over the production compose file.  A failed or partial
+# curl therefore never truncates the production file, and COMPOSE_MODIFIED is
+# set only after the move.
+TMP_COMPOSE="${COMPOSE_FILE}.download.$$"
+rm -f "$TMP_COMPOSE"
 curl -sL --fail \
     "https://raw.githubusercontent.com/stsworkbox/Capital-Premium-Financing-Inc/${TARGET_COMMIT}/docker-compose.production.yml" \
-    -o "$COMPOSE_FILE"
+    -o "$TMP_COMPOSE"
+mv -f "$TMP_COMPOSE" "$COMPOSE_FILE"
 # From this point the production compose file on disk differs from the backup;
 # any later failure must restore it.
 COMPOSE_MODIFIED=true

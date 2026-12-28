@@ -192,6 +192,10 @@ else:
         errors.append("rollback guard missing BACKEND_UP_ATTEMPTED branch")
     if "docker container inspect" not in src:
         errors.append("backend container existence check missing before setting recreated flag")
+    if "TMP_COMPOSE=" not in src or 'mv -f "$TMP_COMPOSE" "$COMPOSE_FILE"' not in src:
+        errors.append("compose pull is not atomic (temp-file + mv missing)")
+    if re.search(r'-o\s+"\$COMPOSE_FILE"', src):
+        errors.append("curl writes directly to the production compose file — must use TMP_COMPOSE")
 
 print(f"Lines            : {len(lines)}")
 print(f"if/then/fi       : {if_n}/{then_n}/{fi_n}")

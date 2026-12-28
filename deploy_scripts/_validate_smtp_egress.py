@@ -167,9 +167,29 @@ if '"$BACKEND_RECREATED" != "true"' in _rb_body:
 if '"$BACKEND_RECREATED" == "true"' not in _rb_body:
     errors.append("Rollback backend recreate must be guarded by BACKEND_RECREATED == true")
 
-# 26. Lineage header includes bb61f94
-if "7f7bfd8" not in content or "235c16b" not in content or "bb61f94" not in content:
-    errors.append("Script lineage header must list 7f7bfd8 -> 235c16b -> bb61f94")
+# 26. Lineage header includes the full script commit chain
+_lineage_needed = ("7f7bfd8", "235c16b", "bb61f94", "06a823c", "f3e547d")
+for _h in _lineage_needed:
+    if _h not in content:
+        errors.append(f"Script lineage header must include {_h}")
+
+# 32. Atomic compose pull: temp-file download then mv; flag set after the move
+if "TMP_COMPOSE=" not in content:
+    errors.append("Missing: TMP_COMPOSE temp-file declaration for atomic pull")
+_o_ln = _line_of(r'^\s*-o "\$TMP_COMPOSE"$')
+if _o_ln < 0:
+    errors.append("curl must download to $TMP_COMPOSE, never directly to the compose file")
+if re.search(r'-o\s+"\$COMPOSE_FILE"', content):
+    errors.append("curl writes directly to the production compose file — must use TMP_COMPOSE")
+_mv_ln = _line_of(r'^mv -f "\$TMP_COMPOSE" "\$COMPOSE_FILE"$')
+if _mv_ln < 0:
+    errors.append("Missing: atomic mv of TMP_COMPOSE onto COMPOSE_FILE")
+else:
+    if not (0 <= curl_ln < _o_ln < _mv_ln <= flag_ln <= ok_ln):
+        errors.append(
+            f"Atomic-pull ordering wrong: curl L{curl_ln}, -o L{_o_ln}, mv L{_mv_ln}, "
+            f"flag L{flag_ln}, ok L{ok_ln}"
+        )
 
 # ── Focused network/recreate-semantics checks ─────────────────────────────────
 
@@ -218,10 +238,10 @@ if 'BACKEND_UP_ATTEMPTED" == "true' not in _rb_body:
     errors.append("Rollback recreate guard must include BACKEND_UP_ATTEMPTED == true")
 
 print(f"Script lines : {len(lines)}")
-print(f"Checks run   : 31")
+print(f"Checks run   : 32")
 if errors:
     for e in errors:
         print("FAIL:", e)
     sys.exit(1)
 else:
-    print("All 31 static checks passed.")
+    print("All 32 static checks passed.")
