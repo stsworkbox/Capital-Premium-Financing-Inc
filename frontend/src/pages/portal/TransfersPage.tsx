@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowRightIcon, BanknotesIcon, BuildingLibraryIcon,
-  CheckCircleIcon, ClockIcon, ExclamationTriangleIcon,
+  CheckCircleIcon, ClockIcon,
   GlobeAltIcon, KeyIcon, ShieldCheckIcon, XCircleIcon,
 } from '@heroicons/react/24/outline'
 import {
   demoBankingService,
-  type AccountSummary,
   type FeePreview,
   type TransferStatus,
   FEE_TYPE_LABELS,
@@ -54,49 +53,6 @@ function TransferStatusBadge({ status }: { status: TransferStatus }) {
       <Icon className="h-3 w-3" />
       {TRANSFER_STATUS_LABELS[status] ?? status}
     </span>
-  )
-}
-
-// ── Fee breakdown panel ───────────────────────────────────────────────────────
-
-function FeeBreakdown({
-  fees,
-  transferAmount,
-  totalFees,
-  totalRequired,
-}: {
-  fees: FeePreview[]
-  transferAmount: string
-  totalFees: string
-  totalRequired: string
-}) {
-  if (fees.length === 0) return null
-  return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
-      <p className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
-        <ExclamationTriangleIcon className="h-4 w-4" />
-        Applicable Fees
-      </p>
-      <dl className="space-y-1">
-        <div className="flex justify-between text-sm text-amber-800">
-          <dt>Transfer amount</dt>
-          <dd className="font-semibold">{money(transferAmount)}</dd>
-        </div>
-        {fees.map(f => (
-          <div key={f.fee_type} className="flex justify-between text-sm text-amber-800">
-            <dt>
-              {FEE_TYPE_LABELS[f.fee_type as keyof typeof FEE_TYPE_LABELS] ?? f.fee_type}
-              <span className="ml-1 text-amber-600 text-xs">— {f.description}</span>
-            </dt>
-            <dd className="font-semibold">{money(f.amount)}</dd>
-          </div>
-        ))}
-        <div className="flex justify-between text-sm font-bold text-amber-900 border-t border-amber-200 pt-1 mt-1">
-          <dt>Total required</dt>
-          <dd>{money(totalRequired)}</dd>
-        </div>
-      </dl>
-    </div>
   )
 }
 
@@ -356,7 +312,7 @@ function SameBankForm({ accounts }: { accounts: AccountOption[] }) {
   const [step, setStep] = useState<'form' | 'review' | 'auth' | 'done'>('form')
   const [recipientConfirmed, setRecipientConfirmed] = useState('')
   const [fees, setFees] = useState<FeePreview[]>([])
-  const [totalFees, setTotalFees] = useState('0.00')
+  const [_totalFees, setTotalFees] = useState('0.00')
   const [totalRequired, setTotalRequired] = useState('0.00')
   const [pendingTransferId, setPendingTransferId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -794,12 +750,6 @@ export default function TransfersPage() {
           Move funds between accounts. Fees and authentication requirements are
           disclosed before you confirm.
         </p>
-      </div>
-
-      {/* Disclaimer */}
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-        <strong>Demonstration platform.</strong> No real funds are transferred. All balances
-        and transaction records are simulation data only.
       </div>
 
       {/* Tab switcher */}

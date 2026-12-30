@@ -135,7 +135,7 @@ def _footer() -> str:
         "<tr>"
         '<td style="background:#f8fafc;padding:24px 40px;border-top:1px solid #e2e8f0;text-align:center;">'
         '<p style="margin:0;color:#94a3b8;font-size:12px;">'
-        + "© " + str(year) + " DBDA Enterprises LLC &middot; Balances and transactions are simulated and have no monetary value."
+        + "© " + str(year) + " DBDA Enterprises LLC. All rights reserved."
         + "</p></td></tr></table></td></tr></table></body></html>"
     )
 
@@ -339,7 +339,6 @@ def send_transfer_auth_code_email(
         f"If you did not request this transfer, please contact support immediately.\n\n"
         f"This code is for your use only. DBDA will never ask you to share it.\n\n"
         f"DBDA Enterprises LLC\n"
-        f"This is a demonstration platform. No real funds are transferred."
     )
     html_body = f"""
 <html><body style="font-family:sans-serif;color:#1a1a2e;max-width:520px;margin:auto">
@@ -356,7 +355,7 @@ def send_transfer_auth_code_email(
 </p>
 <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">
 <p style="font-size:.8rem;color:#6b7280">
-  DBDA Enterprises LLC — Demonstration platform. No real funds are transferred.
+  DBDA Enterprises LLC
 </p>
 </body></html>
 """
